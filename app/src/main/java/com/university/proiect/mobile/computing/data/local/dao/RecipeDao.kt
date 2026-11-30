@@ -83,6 +83,22 @@ abstract class RecipeDao {
         insertIngredients(ingredients.map { it.copy(id = 0, recipeId = recipe.id) })
     }
 
+    /**
+     * Inserts [recipes] only if the recipes table has no rows at all (soft-deleted rows
+     * count too, so recipes the user deleted are not brought back).
+     *
+     * The check and the inserts run in one transaction, so two concurrent calls cannot
+     * both see an empty table and seed twice.
+     *
+     * @return true if the recipes were inserted.
+     */
+    @Transaction
+    open suspend fun insertAllIfEmpty(recipes: List<RecipeWithIngredients>): Boolean {
+        if (count() > 0) return false
+        recipes.forEach { upsertWithIngredients(it.recipe, it.ingredients) }
+        return true
+    }
+
     /** Soft delete: hides the recipe but keeps the row until the deletion is synced (#24). */
     @Query(
         """
