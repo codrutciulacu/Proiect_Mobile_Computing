@@ -21,6 +21,9 @@ interface RecipeRepository {
     /** One recipe, or null if it does not exist or was deleted. */
     fun observeRecipe(id: String): Flow<Recipe?>
 
+    /** Favorite recipes, sorted by title. Deleted recipes are not included. */
+    fun observeFavorites(): Flow<List<Recipe>>
+
     /** A new unique id for a recipe created on this device. */
     fun newRecipeId(): String
 
@@ -29,6 +32,13 @@ interface RecipeRepository {
      * The ingredient list is replaced as a whole.
      */
     suspend fun saveRecipe(recipe: Recipe)
+
+    /**
+     * Marks or unmarks a recipe as favorite. Safe to call twice with the same value.
+     *
+     * @return false if the recipe does not exist or was deleted.
+     */
+    suspend fun setFavorite(id: String, isFavorite: Boolean): Boolean
 
     /** Removes the recipe from every read. The deletion is kept until it is synced. */
     suspend fun deleteRecipe(id: String)

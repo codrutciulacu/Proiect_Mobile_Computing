@@ -41,7 +41,18 @@ class OfflineFirstRecipeRepository(
             .distinctUntilChanged()
             .flowOn(dispatcher)
 
+    override fun observeFavorites(): Flow<List<Recipe>> =
+        recipeDao.observeFavorites()
+            .map { rows -> rows.map { it.toDomain() } }
+            .distinctUntilChanged()
+            .flowOn(dispatcher)
+
     override fun newRecipeId(): String = idGenerator()
+
+    override suspend fun setFavorite(id: String, isFavorite: Boolean): Boolean =
+        withContext(dispatcher) {
+            recipeDao.setFavorite(id, isFavorite, updatedAt = clock()) > 0
+        }
 
     override suspend fun saveRecipe(recipe: Recipe) = withContext(dispatcher) {
         // Local write first, marked as pending so the sync worker uploads it later.

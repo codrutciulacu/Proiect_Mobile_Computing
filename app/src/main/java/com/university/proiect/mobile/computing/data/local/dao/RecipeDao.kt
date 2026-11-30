@@ -44,6 +44,17 @@ abstract class RecipeDao {
     )
     abstract fun searchByTitle(query: String): Flow<List<RecipeWithIngredients>>
 
+    /** Favorite recipes, sorted by title. Deleted recipes drop out automatically. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM recipes
+        WHERE is_deleted = 0 AND is_favorite = 1
+        ORDER BY title COLLATE NOCASE
+        """
+    )
+    abstract fun observeFavorites(): Flow<List<RecipeWithIngredients>>
+
     /** One-shot read, for code that needs the current value (e.g. sync, seeding). */
     @Transaction
     @Query("SELECT * FROM recipes WHERE id = :id")
@@ -98,6 +109,23 @@ abstract class RecipeDao {
         recipes.forEach { upsertWithIngredients(it.recipe, it.ingredients) }
         return true
     }
+
+    /**
+     * Marks or unmarks a recipe as favorite. Only touches the favorite flag, so it cannot
+     * overwrite a concurrent edit of the title or ingredients.
+     *
+     * Marked pending so favorites can be synced later (#59).
+     *
+     * @return number of rows changed: 0 when the recipe does not exist or was deleted.
+     */
+    @Query(
+        """
+        UPDATE recipes
+        SET is_favorite = :isFavorite, pending_sync = 1, updated_at = :updatedAt
+        WHERE id = :id AND is_deleted = 0
+        """
+    )
+    abstract suspend fun setFavorite(id: String, isFavorite: Boolean, updatedAt: Long): Int
 
     /** Soft delete: hides the recipe but keeps the row until the deletion is synced (#24). */
     @Query(
