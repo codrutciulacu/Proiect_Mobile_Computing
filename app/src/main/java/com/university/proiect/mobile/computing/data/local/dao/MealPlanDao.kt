@@ -1,0 +1,153 @@
+package com.university.proiect.mobile.computing.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import com.university.proiect.mobile.computing.data.local.entity.PlannedMealEntity
+import com.university.proiect.mobile.computing.data.local.entity.PlannedMealWithRecipe
+import com.university.proiect.mobile.computing.model.MealSlot
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Queries for the weekly planner.
+ *
+ * Days are epoch days (see PlannedMeal), so a week is simply `startDay..startDay + 6`.
+ * Flow reads hide soft-deleted meals and meals whose recipe was soft-deleted (the recipe
+ * row, and so the CASCADE, only disappears after the deletion is synced).
+ *
+ * Writes go through [assign] and [move] instead of a plain upsert: the unique index on
+ * (epoch_day, slot) means a second row for an occupied slot would fail, and an upsert by
+ * primary key could silently update nothing. These methods look at the slot first.
+ */
+@Dao
+abstract class MealPlanDao {
+
+    // ---------- Reads ----------
+
+    /** Planned meals between [startDay] and [endDay] (both inclusive), with their recipes. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM planned_meals
+        WHERE is_deleted = 0
+          AND epoch_day BETWEEN :startDay AND :endDay
+          AND recipe_id IN (SELECT id FROM recipes WHERE is_deleted = 0)
+        ORDER BY epoch_day,
+          CASE slot WHEN 'BREAKFAST' THEN 0 WHEN 'LUNCH' THEN 1 ELSE 2 END
+        """
+    )
+    abstract fun observeRange(startDay: Long, endDay: Long): Flow<List<PlannedMealWithRecipe>>
+
+    /** The meal in one slot, or null when the slot is empty. */
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM planned_meals
+        WHERE epoch_day = :day AND slot = :slot AND is_deleted = 0
+          AND recipe_id IN (SELECT id FROM recipes WHERE is_deleted = 0)
+        """
+    )
+    abstract fun observeSlot(day: Long, slot: MealSlot): Flow<PlannedMealWithRecipe?>
+
+    /** One-shot read of a slot, including a soft-deleted row (needed to reuse it). */
+    @Query("SELECT * FROM planned_meals WHERE epoch_day = :day AND slot = :slot")
+    abstract suspend fun getSlot(day: Long, slot: MealSlot): PlannedMealEntity?
+
+    @Query("SELECT * FROM planned_meals WHERE id = :id")
+    abstract suspend fun getById(id: String): PlannedMealEntity?
+
+    // ---------- Low-level writes (used by the transactions below) ----------
+
+    @Insert
+    protected abstract suspend fun insert(meal: PlannedMealEntity)
+
+    @Query(
+        """
+        UPDATE planned_meals
+        SET recipe_id = :recipeId, is_deleted = 0, pending_sync = 1, updated_at = :updatedAt
+        WHERE id = :id
+        """
+    )
+    protected abstract suspend fun setRecipe(id: String, recipeId: String, updatedAt: Long)
+
+    /** Soft delete: hides the meal but keeps the row until the deletion is synced (#24). */
+    @Query(
+        """
+        UPDATE planned_meals
+        SET is_deleted = 1, pending_sync = 1, updated_at = :updatedAt
+        WHERE id = :id
+        """
+    )
+    abstract suspend fun markDeleted(id: String, updatedAt: Long)
+
+    /** Hard delete, e.g. after the deletion was synced. */
+    @Query("DELETE FROM planned_meals WHERE id = :id")
+    abstract suspend fun deleteById(id: String)
+
+    // ---------- Planner actions ----------
+
+    /**
+     * Puts [recipeId] in a slot. Adds a new meal when the slot never had one, otherwise
+     * replaces the recipe in the existing row (also reviving a soft-deleted row).
+     *
+     * @param newId id used only when a new row must be created.
+     * @return the id of the row that now holds the meal.
+     */
+    @Transaction
+    open suspend fun assign(
+        day: Long,
+        slot: MealSlot,
+        recipeId: String,
+        newId: String,
+        updatedAt: Long
+    ): String {
+        val existing = getSlot(day, slot)
+        return if (existing == null) {
+            insert(
+                PlannedMealEntity(
+                    id = newId,
+                    epochDay = day,
+                    slot = slot,
+                    recipeId = recipeId,
+                    updatedAt = updatedAt,
+                    pendingSync = true
+                )
+            )
+            newId
+        } else {
+            setRecipe(existing.id, recipeId, updatedAt)
+            existing.id
+        }
+    }
+
+    /**
+     * Moves a meal to another slot. The target must be empty (or hold only a soft-deleted
+     * row); moving onto an occupied slot returns false and changes nothing, so the UI can
+     * ask the user whether to replace it.
+     *
+     * Implemented as "assign the recipe to the target, soft-delete the source" so both
+     * changes are recorded for sync.
+     *
+     * @return true if the meal was moved.
+     */
+    @Transaction
+    open suspend fun move(
+        mealId: String,
+        toDay: Long,
+        toSlot: MealSlot,
+        newId: String,
+        updatedAt: Long
+    ): Boolean {
+        val source = getById(mealId) ?: return false
+        if (source.isDeleted) return false
+        if (source.epochDay == toDay && source.slot == toSlot) return true
+
+        val target = getSlot(toDay, toSlot)
+        if (target != null && !target.isDeleted) return false
+
+        assign(toDay, toSlot, source.recipeId, newId, updatedAt)
+        markDeleted(source.id, updatedAt)
+        return true
+    }
+}
