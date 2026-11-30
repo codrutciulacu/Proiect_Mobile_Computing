@@ -26,3 +26,9 @@ data class PlannedMeal(
         require(epochDay >= 0) { "Planned meal date cannot be before 1970-01-01" }
     }
 }
+
+/** A planned meal together with its recipe, as shown in the planner. */
+data class MealPlanEntry(
+    val meal: PlannedMeal,
+    val recipe: Recipe
+)
