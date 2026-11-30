@@ -65,7 +65,8 @@ abstract class MealPlanDao {
     @Query(
         """
         UPDATE planned_meals
-        SET recipe_id = :recipeId, is_deleted = 0, pending_sync = 1, updated_at = :updatedAt
+        SET recipe_id = :recipeId, is_deleted = 0, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
         WHERE id = :id
         """
     )
@@ -75,11 +76,41 @@ abstract class MealPlanDao {
     @Query(
         """
         UPDATE planned_meals
-        SET is_deleted = 1, pending_sync = 1, updated_at = :updatedAt
+        SET is_deleted = 1, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
         WHERE id = :id
         """
     )
     abstract suspend fun markDeleted(id: String, updatedAt: Long)
+
+    // ---------- Sync bookkeeping (#24), same rules as in RecipeDao ----------
+
+    /** Every planned meal waiting for upload, including pending deletions. */
+    @Query("SELECT * FROM planned_meals WHERE pending_sync = 1 ORDER BY updated_at")
+    abstract suspend fun getPending(): List<PlannedMealEntity>
+
+    @Query("SELECT COUNT(*) FROM planned_meals WHERE pending_sync = 1")
+    abstract fun observePendingCount(): Flow<Int>
+
+    @Query(
+        """
+        UPDATE planned_meals SET pending_sync = 0
+        WHERE id = :id AND updated_at = :version AND pending_sync = 1 AND is_deleted = 0
+        """
+    )
+    protected abstract suspend fun clearPending(id: String, version: Long): Int
+
+    @Query("DELETE FROM planned_meals WHERE id = :id AND updated_at = :version AND is_deleted = 1")
+    protected abstract suspend fun deleteSyncedTombstone(id: String, version: Long): Int
+
+    /**
+     * Records that version [version] of the meal reached the server.
+     *
+     * @return false when the row changed since that version (it stays pending) or is gone.
+     */
+    @Transaction
+    open suspend fun markSynced(id: String, version: Long): Boolean =
+        clearPending(id, version) > 0 || deleteSyncedTombstone(id, version) > 0
 
     /** Hard delete, e.g. after the deletion was synced. */
     @Query("DELETE FROM planned_meals WHERE id = :id")

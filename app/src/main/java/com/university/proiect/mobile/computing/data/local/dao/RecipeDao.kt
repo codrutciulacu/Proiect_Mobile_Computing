@@ -79,6 +79,46 @@ abstract class RecipeDao {
     @Query("SELECT COUNT(*) FROM recipes")
     abstract suspend fun count(): Int
 
+    @Query("SELECT updated_at FROM recipes WHERE id = :id")
+    protected abstract suspend fun getUpdatedAt(id: String): Long?
+
+    // ---------- Sync bookkeeping (#24) ----------
+    //
+    // `updated_at` doubles as the row's version. Every local write sets it to
+    // MAX(now, previous + 1), so it grows strictly with each edit, even two edits in the
+    // same millisecond. The sync worker uploads a row together with its version and, on
+    // success, clears pending_sync only if the version is unchanged: an edit made during
+    // the upload keeps the row pending for the next run.
+
+    /** Every recipe waiting for upload, including soft-deleted ones (pending deletions). */
+    @Transaction
+    @Query("SELECT * FROM recipes WHERE pending_sync = 1 ORDER BY updated_at")
+    abstract suspend fun getPending(): List<RecipeWithIngredients>
+
+    @Query("SELECT COUNT(*) FROM recipes WHERE pending_sync = 1")
+    abstract fun observePendingCount(): Flow<Int>
+
+    @Query(
+        """
+        UPDATE recipes SET pending_sync = 0
+        WHERE id = :id AND updated_at = :version AND pending_sync = 1 AND is_deleted = 0
+        """
+    )
+    protected abstract suspend fun clearPending(id: String, version: Long): Int
+
+    /** Removes a deletion that reached the server; CASCADE removes its ingredients and meals. */
+    @Query("DELETE FROM recipes WHERE id = :id AND updated_at = :version AND is_deleted = 1")
+    protected abstract suspend fun deleteSyncedTombstone(id: String, version: Long): Int
+
+    /**
+     * Records that version [version] of the recipe reached the server.
+     *
+     * @return false when the row changed since that version (it stays pending) or is gone.
+     */
+    @Transaction
+    open suspend fun markSynced(id: String, version: Long): Boolean =
+        clearPending(id, version) > 0 || deleteSyncedTombstone(id, version) > 0
+
     // ---------- Writes ----------
 
     /**
@@ -98,14 +138,19 @@ abstract class RecipeDao {
 
     /**
      * Saves a recipe and replaces its ingredient list in one transaction, so a reader
-     * never sees the recipe with half of its ingredients.
+     * never sees the recipe with half of its ingredients, and the pending flag is never
+     * written without the data it belongs to.
+     *
+     * [RecipeEntity.updatedAt] is raised to previous + 1 if needed, so the version always grows.
      */
     @Transaction
     open suspend fun upsertWithIngredients(
         recipe: RecipeEntity,
         ingredients: List<IngredientEntity>
     ) {
-        upsertRecipe(recipe)
+        val previous = getUpdatedAt(recipe.id)
+        val version = if (previous == null) recipe.updatedAt else maxOf(recipe.updatedAt, previous + 1)
+        upsertRecipe(recipe.copy(updatedAt = version))
         deleteIngredientsFor(recipe.id)
         insertIngredients(ingredients.map { it.copy(id = 0, recipeId = recipe.id) })
     }
@@ -137,7 +182,8 @@ abstract class RecipeDao {
     @Query(
         """
         UPDATE recipes
-        SET is_favorite = :isFavorite, pending_sync = 1, updated_at = :updatedAt
+        SET is_favorite = :isFavorite, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
         WHERE id = :id AND is_deleted = 0
         """
     )
@@ -147,7 +193,8 @@ abstract class RecipeDao {
     @Query(
         """
         UPDATE recipes
-        SET is_deleted = 1, pending_sync = 1, updated_at = :updatedAt
+        SET is_deleted = 1, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
         WHERE id = :id
         """
     )
