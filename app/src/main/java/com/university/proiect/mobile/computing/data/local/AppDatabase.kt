@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.university.proiect.mobile.computing.data.local.dao.MealPlanDao
 import com.university.proiect.mobile.computing.data.local.dao.RecipeDao
+import com.university.proiect.mobile.computing.data.local.dao.ShoppingListDao
 import com.university.proiect.mobile.computing.data.local.entity.IngredientEntity
 import com.university.proiect.mobile.computing.data.local.entity.PlannedMealEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
@@ -29,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun recipeDao(): RecipeDao
     abstract fun mealPlanDao(): MealPlanDao
+    abstract fun shoppingListDao(): ShoppingListDao
 
     companion object {
         const val DATABASE_VERSION = 1
