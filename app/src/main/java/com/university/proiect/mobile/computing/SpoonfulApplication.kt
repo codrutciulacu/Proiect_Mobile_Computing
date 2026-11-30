@@ -3,6 +3,7 @@ package com.university.proiect.mobile.computing
 import android.app.Application
 import android.util.Log
 import com.university.proiect.mobile.computing.data.local.AppDatabase
+import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,10 +30,19 @@ class SpoonfulApplication : Application() {
                 // Seeding is a convenience; the app still works with an empty database.
                 Log.e(TAG, "Seeding starter recipes failed", e)
             }
+            try {
+                // Shopping-list checks of periods that ended more than a month ago are not
+                // needed any more; drop them so the table does not grow forever.
+                val today = localEpochDay(System.currentTimeMillis())
+                database.shoppingListDao().deleteChecksEndingBefore(today - OLD_CHECKS_DAYS)
+            } catch (e: Exception) {
+                Log.e(TAG, "Cleaning old shopping-list checks failed", e)
+            }
         }
     }
 
     private companion object {
         const val TAG = "SpoonfulApplication"
+        const val OLD_CHECKS_DAYS = 30L
     }
 }

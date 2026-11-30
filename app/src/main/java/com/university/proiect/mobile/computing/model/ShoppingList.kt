@@ -20,14 +20,21 @@ data class Quantity(
  * @param hasUnmeasuredUse true if some recipe lists the ingredient without an amount
  *   ("Fresh parsley"); the UI can show "+ some".
  * @param recipeIds the recipes that need this ingredient.
+ * @param isChecked checked off in this period, for the current amount (#60).
  */
 data class ShoppingListItem(
     val key: String,
     val name: String,
     val quantities: List<Quantity>,
     val hasUnmeasuredUse: Boolean,
-    val recipeIds: Set<String>
+    val recipeIds: Set<String>,
+    val isChecked: Boolean = false
 ) {
+    /** The amount text a check is tied to; when it changes, the item is unchecked again. */
+    val amountSignature: String
+        get() = (quantities.map { it.toDisplayText() }.sorted() + if (hasUnmeasuredUse) listOf("some") else emptyList())
+            .joinToString("+")
+
     /** "Spaghetti: 500 g", "Butter: 3 tbsp + 50 g", "Parsley" */
     fun toDisplayText(): String {
         val parts = quantities.map { it.toDisplayText() } + if (hasUnmeasuredUse && quantities.isNotEmpty()) listOf("some") else emptyList()
