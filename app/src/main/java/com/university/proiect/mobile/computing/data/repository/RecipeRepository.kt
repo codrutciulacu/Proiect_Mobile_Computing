@@ -21,6 +21,22 @@ interface RecipeRepository {
     /** One recipe, or null if it does not exist or was deleted. */
     fun observeRecipe(id: String): Flow<Recipe?>
 
+    /**
+     * Recipes matching [filter]: title or ingredient name contains the query (ignoring case)
+     * and, if set, the category matches. Sorted by title. Works fully offline.
+     */
+    fun searchRecipes(filter: RecipeFilter): Flow<List<Recipe>>
+
+    /**
+     * Like [searchRecipes], but follows a changing filter: emits new results when the
+     * filter changes (e.g. the user types) and when the recipes change.
+     * A ViewModel can pass its `MutableStateFlow<RecipeFilter>` here.
+     */
+    fun observeSearch(filters: Flow<RecipeFilter>): Flow<List<Recipe>>
+
+    /** Categories that have at least one recipe, sorted, for the filter chips. */
+    fun observeCategories(): Flow<List<String>>
+
     /** Favorite recipes, sorted by title. Deleted recipes are not included. */
     fun observeFavorites(): Flow<List<Recipe>>
 

@@ -33,16 +33,32 @@ abstract class RecipeDao {
     @Query("SELECT * FROM recipes WHERE id = :id AND is_deleted = 0")
     abstract fun observeById(id: String): Flow<RecipeWithIngredients?>
 
-    /** Case-insensitive "contains" search on the title. Ingredient search comes with #14. */
+    /**
+     * Recipes whose title OR any ingredient name contains [pattern], optionally limited to
+     * one [category]. Case-insensitive.
+     *
+     * @param pattern a LIKE pattern, e.g. "%pasta%", with `%`, `_` and `\` in the user's
+     *   text escaped by a backslash. Use "%" to match everything. The repository builds it.
+     * @param category exact category, or null for all categories.
+     */
     @Transaction
     @Query(
         """
         SELECT * FROM recipes
-        WHERE is_deleted = 0 AND title LIKE '%' || :query || '%'
+        WHERE is_deleted = 0
+          AND (:category IS NULL OR category = :category)
+          AND (
+            title LIKE :pattern ESCAPE '\'
+            OR id IN (SELECT recipe_id FROM ingredients WHERE name LIKE :pattern ESCAPE '\')
+          )
         ORDER BY title COLLATE NOCASE
         """
     )
-    abstract fun searchByTitle(query: String): Flow<List<RecipeWithIngredients>>
+    abstract fun search(pattern: String, category: String?): Flow<List<RecipeWithIngredients>>
+
+    /** Categories that have at least one recipe, for the filter chips. */
+    @Query("SELECT DISTINCT category FROM recipes WHERE is_deleted = 0 ORDER BY category COLLATE NOCASE")
+    abstract fun observeCategories(): Flow<List<String>>
 
     /** Favorite recipes, sorted by title. Deleted recipes drop out automatically. */
     @Transaction

@@ -81,7 +81,7 @@ class RecipeDaoTest {
         dao.upsertWithIngredients(recipe("1", "Lemon Pasta"), emptyList())
         dao.upsertWithIngredients(recipe("2", "Chicken Fajitas"), emptyList())
 
-        val result = dao.searchByTitle("PAST").first()
+        val result = dao.search(pattern = "%PAST%", category = null).first()
 
         assertEquals(listOf("1"), result.map { it.recipe.id })
     }
