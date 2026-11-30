@@ -10,9 +10,15 @@ import kotlinx.coroutines.flow.Flow
  *
  * Same offline-first contract as [RecipeRepository]: reads are Flows from the local
  * database, writes go to the local database first and are marked for sync, and every
- * function is main-safe and works without network.
+ * function is main-safe and works without network. After a write, the planner updates
+ * through its Flow; the result of the write is only for messages and navigation.
  *
  * Days are epoch days (days since 1970-01-01, `LocalDate.toEpochDay()`).
+ *
+ * Validation for planner actions:
+ * - the target day must be today or later ([MealPlanResult.DayInPast]);
+ * - the slot is a [MealSlot], so an invalid slot cannot be passed;
+ * - the recipe must exist and not be deleted ([MealPlanResult.RecipeNotFound]).
  */
 interface MealPlanRepository {
 
@@ -30,12 +36,17 @@ interface MealPlanRepository {
     fun observeSlot(day: Long, slot: MealSlot): Flow<MealPlanEntry?>
 
     /**
-     * Puts a recipe in a slot. If the slot already has a meal, its recipe is replaced.
-     *
-     * @return the id of the planned meal now in that slot.
+     * Puts a recipe in a slot. If the slot already has a meal, its recipe is replaced
+     * (this is also the "replace" action).
      */
-    suspend fun assignRecipe(day: Long, slot: MealSlot, recipeId: String): String
+    suspend fun assignRecipe(day: Long, slot: MealSlot, recipeId: String): MealPlanResult
+
+    /**
+     * Moves a meal to an empty slot. Returns [MealPlanResult.SlotOccupied] without changing
+     * anything when the target slot has a meal.
+     */
+    suspend fun moveMeal(mealId: String, toDay: Long, toSlot: MealSlot): MealPlanResult
 
     /** Empties the slot of this meal. Kept as a pending deletion until synced. */
-    suspend fun removeMeal(mealId: String)
+    suspend fun removeMeal(mealId: String): MealPlanResult
 }

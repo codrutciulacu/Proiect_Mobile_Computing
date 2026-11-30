@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.university.proiect.mobile.computing.data.local.dao.MealPlanDao
+import com.university.proiect.mobile.computing.data.local.dao.MoveOutcome
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
 import com.university.proiect.mobile.computing.model.MealSlot
 import kotlinx.coroutines.flow.first
@@ -89,7 +90,7 @@ class MealPlanDaoTest {
 
         val moved = dao.move("m1", monday + 2, MealSlot.DINNER, newId = "m2", updatedAt = 1L)
 
-        assertTrue(moved)
+        assertEquals(MoveOutcome.Moved("m2"), moved)
         assertNull(dao.observeSlot(monday, MealSlot.LUNCH).first())
         assertEquals("pasta", dao.observeSlot(monday + 2, MealSlot.DINNER).first()!!.meal.recipeId)
     }
@@ -101,7 +102,7 @@ class MealPlanDaoTest {
 
         val moved = dao.move("m1", monday, MealSlot.DINNER, newId = "m3", updatedAt = 1L)
 
-        assertFalse(moved)
+        assertEquals(MoveOutcome.TargetOccupied, moved)
         assertEquals("pasta", dao.observeSlot(monday, MealSlot.LUNCH).first()!!.meal.recipeId)
         assertEquals("soup", dao.observeSlot(monday, MealSlot.DINNER).first()!!.meal.recipeId)
     }

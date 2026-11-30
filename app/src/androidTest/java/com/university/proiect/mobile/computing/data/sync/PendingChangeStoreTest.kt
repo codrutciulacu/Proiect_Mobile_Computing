@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.university.proiect.mobile.computing.data.local.AppDatabase
+import com.university.proiect.mobile.computing.data.repository.MealPlanResult
 import com.university.proiect.mobile.computing.data.repository.OfflineFirstMealPlanRepository
 import com.university.proiect.mobile.computing.data.repository.OfflineFirstRecipeRepository
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
@@ -37,7 +38,7 @@ class PendingChangeStoreTest {
     fun setUp() {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         recipes = OfflineFirstRecipeRepository(db.recipeDao(), clock = frozenClock)
-        plan = OfflineFirstMealPlanRepository(db.mealPlanDao(), clock = frozenClock)
+        plan = OfflineFirstMealPlanRepository(db.mealPlanDao(), clock = frozenClock, today = { 0L })
         store = RoomPendingChangeStore(db.recipeDao(), db.mealPlanDao())
     }
 
@@ -118,7 +119,7 @@ class PendingChangeStoreTest {
     fun mealChangesAreTrackedTheSameWay() = runTest {
         recipes.saveRecipe(recipe("1"))
         recipes.saveRecipe(recipe("2", title = "Soup"))
-        val mealId = plan.assignRecipe(20_794L, MealSlot.LUNCH, "1")
+        val mealId = (plan.assignRecipe(20_794L, MealSlot.LUNCH, "1") as MealPlanResult.Success).mealId
         val first = store.pendingMeals().single()
 
         plan.assignRecipe(20_794L, MealSlot.LUNCH, "2") // replaced during upload

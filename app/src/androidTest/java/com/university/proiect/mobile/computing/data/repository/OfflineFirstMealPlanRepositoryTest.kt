@@ -38,7 +38,8 @@ class OfflineFirstMealPlanRepositoryTest {
         plan = OfflineFirstMealPlanRepository(
             db.mealPlanDao(),
             clock = { 99L },
-            idGenerator = { "meal-${nextId++}" }
+            idGenerator = { "meal-${nextId++}" },
+            today = { monday - 7 }
         )
         recipes.saveRecipe(recipe("pasta", "Pasta"))
         recipes.saveRecipe(recipe("soup", "Soup"))
@@ -81,7 +82,7 @@ class OfflineFirstMealPlanRepositoryTest {
 
     @Test
     fun editsAreSavedLocallyAndMarkedPending() = runTest {
-        val id = plan.assignRecipe(monday, MealSlot.BREAKFAST, "pasta")
+        val id = plan.assignRecipe(monday, MealSlot.BREAKFAST, "pasta").mealId()
 
         val row = db.mealPlanDao().getById(id)!!
         assertTrue(row.pendingSync)
@@ -90,7 +91,7 @@ class OfflineFirstMealPlanRepositoryTest {
 
     @Test
     fun removedMealLeavesTheWeekButIsKeptForSync() = runTest {
-        val id = plan.assignRecipe(monday, MealSlot.LUNCH, "pasta")
+        val id = plan.assignRecipe(monday, MealSlot.LUNCH, "pasta").mealId()
 
         plan.removeMeal(id)
 
@@ -126,4 +127,6 @@ class OfflineFirstMealPlanRepositoryTest {
     fun rangeWithStartAfterEndIsRejected() {
         plan.observeRange(monday + 1, monday)
     }
+
+    private fun MealPlanResult.mealId(): String = (this as MealPlanResult.Success).mealId
 }
