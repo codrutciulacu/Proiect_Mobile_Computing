@@ -4,6 +4,14 @@ import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.model.Review
 import kotlin.random.Random
 
+/**
+ * Hardcoded placeholder data from the Lab 3 prototype, still used directly by the screens.
+ *
+ * The real data now lives in Room: starter recipes are in data/seed/StarterRecipes and are
+ * read through data.repository.RecipeRepository. Remove this object once the screens get
+ * their data from ViewModels (#53, #55).
+ */
+@Deprecated("Placeholder data; use data.repository.RecipeRepository through a ViewModel")
 object RecipeRepository {
     val possibleRecipes = listOf(
         Recipe(

@@ -1,0 +1,38 @@
+package com.university.proiect.mobile.computing
+
+import android.app.Application
+import android.util.Log
+import com.university.proiect.mobile.computing.data.local.AppDatabase
+import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * App-wide setup that must run once per process, before any screen needs data.
+ */
+class SpoonfulApplication : Application() {
+
+    /** Lives as long as the process; for work that must not be cancelled with a screen. */
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        applicationScope.launch {
+            try {
+                val seeded = StarterRecipeSeeder(database.recipeDao()).seedIfEmpty()
+                if (seeded) Log.i(TAG, "Inserted starter recipes")
+            } catch (e: Exception) {
+                // Seeding is a convenience; the app still works with an empty database.
+                Log.e(TAG, "Seeding starter recipes failed", e)
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "SpoonfulApplication"
+    }
+}
