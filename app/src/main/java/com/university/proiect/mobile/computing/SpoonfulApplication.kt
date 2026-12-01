@@ -3,6 +3,7 @@ package com.university.proiect.mobile.computing
 import android.app.Application
 import android.util.Log
 import com.university.proiect.mobile.computing.data.local.AppDatabase
+import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,14 @@ class SpoonfulApplication : Application() {
                 database.shoppingListDao().deleteChecksEndingBefore(today - OLD_CHECKS_DAYS)
             } catch (e: Exception) {
                 Log.e(TAG, "Cleaning old shopping-list checks failed", e)
+            }
+        }
+        if (BuildConfig.DEBUG) {
+            // Debug builds only: confirms the app can reach the Supabase project (#49).
+            applicationScope.launch {
+                SupabaseProvider.checkConnection()
+                    .onSuccess { Log.i(TAG, "Supabase reachable, user id $it") }
+                    .onFailure { Log.w(TAG, "Supabase not reachable", it) }
             }
         }
     }
