@@ -1,24 +1,28 @@
 package com.university.proiect.mobile.computing.data.local
 
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Checks the database against the schema JSON files exported to `app/schemas/`.
- *
- * When version 2 is added, add a test here that creates version 1, inserts a row,
- * runs MIGRATION_1_2 with runMigrationsAndValidate and checks the row survived.
+ * Checks the database against the schema JSON files exported to `app/schemas/`, and that
+ * every migration keeps existing data.
  */
 @RunWith(AndroidJUnit4::class)
 class MigrationTest {
 
     private val testDb = "migration-test.db"
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -26,20 +30,57 @@ class MigrationTest {
         AppDatabase::class.java
     )
 
-    @Test
-    fun exportedSchemaMatchesTheCurrentEntities() {
-        // Create the database from the exported 1.json, then open it with the real Room
-        // database: Room validates that the tables match the entities exactly.
-        helper.createDatabase(testDb, 1).close()
-
-        val db = Room.databaseBuilder(
-            InstrumentationRegistry.getInstrumentation().targetContext,
-            AppDatabase::class.java,
-            testDb
-        )
+    private fun openWithRoom(): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, testDb)
             .addMigrations(*Migrations.ALL)
             .build()
+
+    @Test
+    fun exportedSchemaMatchesTheCurrentEntities() {
+        // Create the database from the latest exported JSON, then open it with the real
+        // Room database: Room validates that the tables match the entities exactly.
+        helper.createDatabase(testDb, AppDatabase.DATABASE_VERSION).close()
+
+        val db = openWithRoom()
         db.openHelper.writableDatabase // opening triggers Room's schema validation
+        db.close()
+    }
+
+    @Test
+    fun migrate1To2KeepsRecipesAndPlannedMeals() {
+        // A user on version 1 with one recipe, one ingredient and one planned meal.
+        helper.createDatabase(testDb, 1).apply {
+            insert("recipes", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("id", "r1"); put("title", "Pasta"); put("prep_time_minutes", 15)
+                put("calories", 500); put("instructions", "Boil.\nServe."); put("category", "Quick Dinner")
+                put("rating", 4.5); put("is_favorite", 1); put("updated_at", 10L)
+                put("pending_sync", 1); put("is_deleted", 0)
+            })
+            insert("ingredients", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("recipe_id", "r1"); put("position", 0); put("name", "Spaghetti")
+                put("quantity", 250.0); put("unit", "g")
+            })
+            insert("planned_meals", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("id", "m1"); put("epoch_day", 20_794L); put("slot", "LUNCH"); put("recipe_id", "r1")
+                put("updated_at", 10L); put("pending_sync", 1); put("is_deleted", 0)
+            })
+            close()
+        }
+
+        // Runs MIGRATION_1_2 and checks the result against 2.json.
+        helper.runMigrationsAndValidate(testDb, 2, true, Migrations.MIGRATION_1_2).close()
+
+        // The data is still there and readable through the DAOs.
+        val db = openWithRoom()
+        runBlocking {
+            val recipe = db.recipeDao().getById("r1")!!
+            assertEquals("Pasta", recipe.recipe.title)
+            assertTrue(recipe.recipe.isFavorite && recipe.recipe.pendingSync)
+            assertEquals(250.0, recipe.ingredients.single().quantity!!, 0.0)
+            assertEquals("r1", db.mealPlanDao().getById("m1")!!.recipeId)
+            // The new table exists and is empty.
+            assertEquals(0, db.shoppingListDao().observeChecks(0, Long.MAX_VALUE).first().size)
+        }
         db.close()
     }
 

@@ -1,7 +1,14 @@
 package com.university.proiect.mobile.computing.data.local.mapper
 
 import com.university.proiect.mobile.computing.data.local.entity.PlannedMealEntity
+import com.university.proiect.mobile.computing.data.local.entity.PlannedMealWithRecipe
+import com.university.proiect.mobile.computing.model.MealPlanEntry
 import com.university.proiect.mobile.computing.model.PlannedMeal
+
+fun PlannedMealWithRecipe.toDomain(): MealPlanEntry = MealPlanEntry(
+    meal = meal.toDomain(),
+    recipe = recipe.toDomain()
+)
 
 fun PlannedMealEntity.toDomain(): PlannedMeal = PlannedMeal(
     id = id,

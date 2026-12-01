@@ -57,6 +57,10 @@ abstract class MealPlanDao {
     @Query("SELECT * FROM planned_meals WHERE id = :id")
     abstract suspend fun getById(id: String): PlannedMealEntity?
 
+    /** True if the recipe exists and is not deleted, i.e. it can be put in the planner. */
+    @Query("SELECT EXISTS(SELECT 1 FROM recipes WHERE id = :recipeId AND is_deleted = 0)")
+    abstract suspend fun isRecipeAvailable(recipeId: String): Boolean
+
     // ---------- Low-level writes (used by the transactions below) ----------
 
     @Insert
@@ -65,21 +69,56 @@ abstract class MealPlanDao {
     @Query(
         """
         UPDATE planned_meals
-        SET recipe_id = :recipeId, is_deleted = 0, pending_sync = 1, updated_at = :updatedAt
+        SET recipe_id = :recipeId, is_deleted = 0, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
         WHERE id = :id
         """
     )
     protected abstract suspend fun setRecipe(id: String, recipeId: String, updatedAt: Long)
 
-    /** Soft delete: hides the meal but keeps the row until the deletion is synced (#24). */
+    /**
+     * Soft delete: hides the meal but keeps the row until the deletion is synced (#24).
+     *
+     * @return 0 when the meal does not exist or was already deleted (nothing changes then).
+     */
     @Query(
         """
         UPDATE planned_meals
-        SET is_deleted = 1, pending_sync = 1, updated_at = :updatedAt
-        WHERE id = :id
+        SET is_deleted = 1, pending_sync = 1,
+            updated_at = MAX(:updatedAt, updated_at + 1)
+        WHERE id = :id AND is_deleted = 0
         """
     )
-    abstract suspend fun markDeleted(id: String, updatedAt: Long)
+    abstract suspend fun markDeleted(id: String, updatedAt: Long): Int
+
+    // ---------- Sync bookkeeping (#24), same rules as in RecipeDao ----------
+
+    /** Every planned meal waiting for upload, including pending deletions. */
+    @Query("SELECT * FROM planned_meals WHERE pending_sync = 1 ORDER BY updated_at")
+    abstract suspend fun getPending(): List<PlannedMealEntity>
+
+    @Query("SELECT COUNT(*) FROM planned_meals WHERE pending_sync = 1")
+    abstract fun observePendingCount(): Flow<Int>
+
+    @Query(
+        """
+        UPDATE planned_meals SET pending_sync = 0
+        WHERE id = :id AND updated_at = :version AND pending_sync = 1 AND is_deleted = 0
+        """
+    )
+    protected abstract suspend fun clearPending(id: String, version: Long): Int
+
+    @Query("DELETE FROM planned_meals WHERE id = :id AND updated_at = :version AND is_deleted = 1")
+    protected abstract suspend fun deleteSyncedTombstone(id: String, version: Long): Int
+
+    /**
+     * Records that version [version] of the meal reached the server.
+     *
+     * @return false when the row changed since that version (it stays pending) or is gone.
+     */
+    @Transaction
+    open suspend fun markSynced(id: String, version: Long): Boolean =
+        clearPending(id, version) > 0 || deleteSyncedTombstone(id, version) > 0
 
     /** Hard delete, e.g. after the deletion was synced. */
     @Query("DELETE FROM planned_meals WHERE id = :id")
@@ -123,13 +162,11 @@ abstract class MealPlanDao {
 
     /**
      * Moves a meal to another slot. The target must be empty (or hold only a soft-deleted
-     * row); moving onto an occupied slot returns false and changes nothing, so the UI can
-     * ask the user whether to replace it.
+     * row); moving onto an occupied slot changes nothing and returns
+     * [MoveOutcome.TargetOccupied], so the UI can ask the user whether to replace it.
      *
      * Implemented as "assign the recipe to the target, soft-delete the source" so both
      * changes are recorded for sync.
-     *
-     * @return true if the meal was moved.
      */
     @Transaction
     open suspend fun move(
@@ -138,16 +175,24 @@ abstract class MealPlanDao {
         toSlot: MealSlot,
         newId: String,
         updatedAt: Long
-    ): Boolean {
-        val source = getById(mealId) ?: return false
-        if (source.isDeleted) return false
-        if (source.epochDay == toDay && source.slot == toSlot) return true
+    ): MoveOutcome {
+        val source = getById(mealId)
+        if (source == null || source.isDeleted) return MoveOutcome.SourceMissing
+        if (source.epochDay == toDay && source.slot == toSlot) return MoveOutcome.Moved(source.id)
 
         val target = getSlot(toDay, toSlot)
-        if (target != null && !target.isDeleted) return false
+        if (target != null && !target.isDeleted) return MoveOutcome.TargetOccupied
 
-        assign(toDay, toSlot, source.recipeId, newId, updatedAt)
+        val movedId = assign(toDay, toSlot, source.recipeId, newId, updatedAt)
         markDeleted(source.id, updatedAt)
-        return true
+        return MoveOutcome.Moved(movedId)
     }
+}
+
+/** Result of [MealPlanDao.move]. */
+sealed interface MoveOutcome {
+    /** [mealId] is the row that now holds the meal in the target slot. */
+    data class Moved(val mealId: String) : MoveOutcome
+    data object SourceMissing : MoveOutcome
+    data object TargetOccupied : MoveOutcome
 }
