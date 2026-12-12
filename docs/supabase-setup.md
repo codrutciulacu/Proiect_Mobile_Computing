@@ -1,0 +1,37 @@
+# Supabase setup
+
+The app talks to one existing Supabase project (#48, #49). Keys are never committed.
+
+## Run the app locally
+
+1. Get the project URL and the **publishable key** (`sb_publishable_...`) from the Supabase
+   dashboard: Project Settings → API Keys. Never put a secret key (`sb_secret_...`) or the
+   legacy `service_role` key in the app.
+2. Add two lines to `local.properties` in the project root (this file is git-ignored):
+
+   ```properties
+   SUPABASE_URL=https://<project-ref>.supabase.co
+   SUPABASE_ANON_KEY=sb_publishable_...
+   ```
+
+3. Sync Gradle and run the app. In a debug build, Logcat (tag `SpoonfulApplication`) shows
+   `Supabase reachable, user id ...` when the connection works.
+
+Without these lines the app still builds and runs offline; it just cannot reach the server.
+
+## Why the publishable key
+
+Legacy anon/service_role keys are retired in early 2027, so the app uses the new publishable key.
+It is safe in the app only because every table has Row Level Security (#51).
+
+## Anonymous sign-in
+
+The connection check signs in anonymously, so the project has
+Authentication → Sign In / Providers → **Allow anonymous sign-ins** enabled. Identity decisions are
+documented with #65.
+
+## CI
+
+The GitHub Actions build reads `SUPABASE_URL` and `SUPABASE_ANON_KEY` from repository secrets
+(Settings → Secrets and variables → Actions). If the secrets are missing the build still passes,
+with empty values.
