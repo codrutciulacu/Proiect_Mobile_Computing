@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // Supabase settings come from local.properties (not committed) or, in CI, from environment
@@ -38,6 +39,13 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${configValue("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${configValue("SUPABASE_ANON_KEY")}\"")
+
+        // Test user for the Supabase instrumented tests (#22, #23). Passed only to the test
+        // runner, never compiled into the app. Without it the tests are skipped.
+        configValue("SUPABASE_TEST_EMAIL").takeIf { it.isNotBlank() }
+            ?.let { testInstrumentationRunnerArguments["supabaseTestEmail"] = it }
+        configValue("SUPABASE_TEST_PASSWORD").takeIf { it.isNotBlank() }
+            ?.let { testInstrumentationRunnerArguments["supabaseTestPassword"] = it }
     }
 
     buildTypes {
