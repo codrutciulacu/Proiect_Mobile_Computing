@@ -15,7 +15,17 @@ suspend fun <T> remoteCall(block: suspend () -> T): RemoteResult<T> =
         RemoteResult.Failure(e.toRemoteError())
     }
 
+/**
+ * Thrown inside a remote call when a data source finds a rule-based failure itself
+ * (e.g. the recipe is deleted); [remoteCall] returns its [error] unchanged.
+ */
+class RemoteErrorException(val error: RemoteError) : Exception(error.toString())
+
+/** Stops the current remote call with [error]. */
+fun failWith(error: RemoteError): Nothing = throw RemoteErrorException(error)
+
 fun Throwable.toRemoteError(): RemoteError = when (this) {
+    is RemoteErrorException -> error
     is PostgrestRestException -> remoteErrorFor(statusCode, code)
     is RestException -> remoteErrorFor(statusCode, postgresCode = null)
     is IOException -> RemoteError.NoNetwork // supabase-kt's HttpRequestException is an IOException
@@ -24,12 +34,14 @@ fun Throwable.toRemoteError(): RemoteError = when (this) {
 
 /**
  * Pure function so it can be unit-tested without a server.
- * Postgres codes: 42501 = RLS refused, 23503 = foreign key missing, 23505 = unique value taken.
+ * Postgres codes: 42501 = RLS refused, 23503 = foreign key missing, 23505 = unique value taken,
+ * 23514 = check constraint failed.
  */
 fun remoteErrorFor(statusCode: Int, postgresCode: String?): RemoteError = when {
     postgresCode == "42501" -> RemoteError.Forbidden
     postgresCode == "23503" -> RemoteError.MissingReference
     postgresCode == "23505" -> RemoteError.Conflict
+    postgresCode == "23514" -> RemoteError.InvalidData
     statusCode == 401 -> RemoteError.NotSignedIn
     statusCode == 403 -> RemoteError.Forbidden
     statusCode >= 500 -> RemoteError.Server(statusCode)
