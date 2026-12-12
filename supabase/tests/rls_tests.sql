@@ -1,4 +1,5 @@
 -- Automatic checks for the schema and the access rules (#50, #51).
+-- Run it after all migrations (0001, 0002, 0003).
 --
 -- How to run: Supabase dashboard -> SQL Editor -> New query -> paste this whole file -> Run.
 -- The result is a table with one row per check (PASS or FAIL).
@@ -32,21 +33,14 @@ begin
   insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at, is_public)
   values ('test-public', 'Public', 10, 100, 'step', 'Test', 100, true),
          ('test-private', 'Private', 10, 100, 'step', 'Test', 100, false);
-  insert into public.ingredients (recipe_id, position, name, quantity, unit)
-  values ('test-public', 0, 'flour', 250, 'g'), ('test-private', 0, 'salt', null, null);
+  insert into public.ingredients (id, recipe_id, position, name, quantity, unit)
+  values ('test-ing-1', 'test-public', 0, 'flour', 250, 'g'),
+         ('test-ing-2', 'test-private', 0, 'salt', null, null);
   insert into public.meal_plan_entries (id, epoch_day, slot, recipe_id, updated_at)
   values ('test-meal-1', 20000, 'LUNCH', 'test-private', 100);
 
   select count(*) into cnt from public.recipes where owner_id = a;
   results := results || (case when cnt = 2 then 'PASS' else 'FAIL' end || '|A creates and reads own recipes');
-
-  begin
-    insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at, is_public)
-    values ('starter-test', 'Starter', 10, 1, 'step', 'Test', 1, true);
-    results := results || 'FAIL|a starter recipe cannot be public'::text;
-  exception when check_violation then
-    results := results || 'PASS|a starter recipe cannot be public'::text;
-  end;
 
   begin
     insert into public.meal_plan_entries (id, epoch_day, slot, recipe_id, updated_at)
@@ -76,7 +70,7 @@ begin
 
   insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at, is_public)
   values ('test-public', 'old upsert', 10, 100, 'step', 'Test', 120, true)
-  on conflict (owner_id, id) do update set title = excluded.title, updated_at = excluded.updated_at;
+  on conflict (id) do update set title = excluded.title, updated_at = excluded.updated_at;
   select title into t from public.recipes where owner_id = a and id = 'test-public';
   results := results || (case when t = 'Public v2' then 'PASS' else 'FAIL' end || '|an older upsert (sync worker) is ignored');
 
@@ -111,17 +105,37 @@ begin
     results := results || 'PASS|B cannot create rows in the name of A'::text;
   end;
 
-  insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at)
-  values ('test-public', 'B own recipe, same id', 5, 5, 'step', 'Test', 1);
-  results := results || 'PASS|B can use the same recipe id for an own recipe'::text;
+  begin
+    insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at)
+    values ('test-public', 'B own recipe, same id', 5, 5, 'step', 'Test', 1);
+    results := results || 'FAIL|a recipe id is unique across users'::text;
+  exception when unique_violation then
+    results := results || 'PASS|a recipe id is unique across users'::text;
+  end;
 
-  insert into public.favorites (recipe_owner_id, recipe_id, is_favorite, updated_at)
-  values (a, 'test-public', true, 100);
+  begin
+    insert into public.ingredients (id, recipe_id, position, name)
+    values ('test-ing-b', 'test-public', 1, 'sugar');
+    results := results || 'FAIL|B cannot add ingredients to a recipe of A'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot add ingredients to a recipe of A'::text;
+  end;
+
+  begin
+    insert into public.meal_plan_entries (id, epoch_day, slot, recipe_id, updated_at)
+    values ('test-meal-b', 20000, 'DINNER', 'test-public', 100);
+    results := results || 'FAIL|B cannot plan a meal with a recipe of A'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot plan a meal with a recipe of A'::text;
+  end;
+
+  insert into public.favorites (recipe_id, is_favorite, updated_at)
+  values ('test-public', true, 100);
   results := results || 'PASS|B can favorite a public recipe of A'::text;
 
   begin
-    insert into public.favorites (recipe_owner_id, recipe_id, is_favorite, updated_at)
-    values (a, 'test-private', true, 100);
+    insert into public.favorites (recipe_id, is_favorite, updated_at)
+    values ('test-private', true, 100);
     results := results || 'FAIL|B cannot favorite a private recipe of A'::text;
   exception when insufficient_privilege then
     results := results || 'PASS|B cannot favorite a private recipe of A'::text;
