@@ -29,8 +29,8 @@ to the server. Reviews (#63) get their own table, defined in that issue.
 
 | Column | Type | Room / domain | Notes |
 | --- | --- | --- | --- |
-| `owner_id` | `uuid` not null, default `auth.uid()` | – | the Supabase user that owns the row |
-| `id` | `text` not null | `RecipeEntity.id` | UUID generated on the phone; starter recipes use `starter-...` |
+| `id` | `text` primary key | `RecipeEntity.id` | UUID generated on the phone, also for starter recipes (random UUID when they are seeded, #25) |
+| `owner_id` | `uuid` not null, default `auth.uid()` | – | the Supabase user that owns the row; foreign key to `auth.users(id)` on delete cascade |
 | `title` | `text` not null | `title` | |
 | `prep_time_minutes` | `int` not null, > 0 | `prepTimeMinutes` | |
 | `calories` | `int` not null, >= 0 | `calories` | |
@@ -41,23 +41,22 @@ to the server. Reviews (#63) get their own table, defined in that issue.
 | `updated_at` | `bigint` not null | `updatedAt` | epoch millis of the last change, set by the phone |
 | `is_deleted` | `boolean` not null, default false | `isDeleted` | soft delete |
 
-Primary key `(owner_id, id)`. The starter recipes have the same fixed ids on every phone
-(`starter-lemon-garlic-pasta`, ...), so `id` alone is not unique across users: two users who both
-favorite a starter recipe would otherwise collide on the same row.
+Primary key `id`. Every recipe, starter recipes included, gets a random UUID on the phone, so the id
+is unique across all users and the owner is only a foreign key.
 
 ### `ingredients`
 
 | Column | Type | Room / domain | Notes |
 | --- | --- | --- | --- |
-| `owner_id` | `uuid` not null, default `auth.uid()` | – | same owner as the recipe |
-| `recipe_id` | `text` not null | `IngredientEntity.recipeId` | `(owner_id, recipe_id)` references `recipes(owner_id, id)` on delete cascade |
-| `position` | `int` not null, >= 0 | `position` | order in the recipe |
+| `id` | `text` primary key | `IngredientEntity.id` | UUID generated on the phone when the ingredient is created (Room switches from auto-increment to UUID in #25) |
+| `owner_id` | `uuid` not null, default `auth.uid()` | – | same owner as the recipe; foreign key to `auth.users(id)` |
+| `recipe_id` | `text` not null | `IngredientEntity.recipeId` | references `recipes(id)` on delete cascade |
+| `position` | `int` not null, >= 0 | `position` | only for the order in the recipe; a table has no order of its own |
 | `name` | `text` not null | `name` | |
 | `quantity` | `numeric` null | `quantity` | |
 | `unit` | `text` null | `unit` | |
 
-Primary key `(owner_id, recipe_id, position)`. The local auto-increment `IngredientEntity.id` never leaves
-the phone, so no ingredient ids have to be synced. An ingredient has no own `updated_at` or
+Primary key `id`, the same id as in Room. An ingredient has no own `updated_at` or
 `is_deleted`: ingredients always change together with their recipe, which carries the version.
 When a recipe is uploaded, its ingredient rows on the server are replaced by the current list.
 
@@ -65,15 +64,15 @@ When a recipe is uploaded, its ingredient rows on the server are replaced by the
 
 | Column | Type | Room / domain | Notes |
 | --- | --- | --- | --- |
-| `owner_id` | `uuid` not null, default `auth.uid()` | – | |
-| `id` | `text` not null | `PlannedMealEntity.id` | UUID generated on the phone |
+| `id` | `text` primary key | `PlannedMealEntity.id` | UUID generated on the phone |
+| `owner_id` | `uuid` not null, default `auth.uid()` | – | foreign key to `auth.users(id)` |
 | `epoch_day` | `bigint` not null | `epochDay` | days since 1970-01-01 |
 | `slot` | `text` not null, one of `BREAKFAST`, `LUNCH`, `DINNER` | `slot` (`MealSlot`) | |
-| `recipe_id` | `text` not null | `recipeId` | `(owner_id, recipe_id)` references `recipes(owner_id, id)` on delete cascade, so a plan can only point to the user's own recipes |
+| `recipe_id` | `text` not null | `recipeId` | references `recipes(id)` on delete cascade; RLS (#51) only allows the user's own recipes |
 | `updated_at` | `bigint` not null | `updatedAt` | |
 | `is_deleted` | `boolean` not null, default false | `isDeleted` | |
 
-Primary key `(owner_id, id)`. One meal per slot: unique `(owner_id, epoch_day, slot)`, the same
+Primary key `id`. One meal per slot: unique `(owner_id, epoch_day, slot)`, the same
 rule as the Room index.
 
 ### `favorites` (#59)
@@ -85,12 +84,11 @@ cached recipe (#58); the sync maps that column to rows of this table.
 | Column | Type | Room / domain | Notes |
 | --- | --- | --- | --- |
 | `user_id` | `uuid` not null, default `auth.uid()` | – | who marked the favorite |
-| `recipe_owner_id` | `uuid` not null | – | owner of the recipe |
-| `recipe_id` | `text` not null | `RecipeEntity.id` | `(recipe_owner_id, recipe_id)` references `recipes(owner_id, id)` on delete cascade |
+| `recipe_id` | `text` not null | `RecipeEntity.id` | references `recipes(id)` on delete cascade |
 | `is_favorite` | `boolean` not null | `isFavorite` | false = unmarked; kept as a row so the change syncs |
 | `updated_at` | `bigint` not null | – | epoch millis of the last mark/unmark, for last-write-wins |
 
-Primary key `(user_id, recipe_owner_id, recipe_id)`. Setting a favorite is idempotent ("set to
+Primary key `(user_id, recipe_id)`. Setting a favorite is idempotent ("set to
 true/false", never "toggle"), so a retried upload cannot flip it twice. A user may only add a
 favorite for a recipe they own or that is public (enforced by RLS, #51).
 
@@ -108,50 +106,40 @@ show a generic name.
 
 ### Stable IDs
 Every row the phone creates gets its id on the phone (`UUID.randomUUID()`), and the same id is
-used in Room and in Supabase. Nothing is remapped after an upload. On the server a row is
-identified by `(owner_id, id)`, because starter recipes share fixed ids between users.
+used in Room and in Supabase. Nothing is remapped after an upload. Ids are unique on their own,
+so on the server a row is identified by `id`; `owner_id` only says who owns it. Starter recipes get
+a random UUID when they are seeded on the first launch (#25), so they no longer share ids between
+users.
 
 ### Ownership and identity (#65)
-- The app uses **Supabase Auth with anonymous sign-in**: each install gets a real user
-  (`auth.uid()`) without a login screen.
+- **Sign-in is required.** On the first launch the app opens a sign-in screen where the user
+  creates an account or signs in with **email + password** (Supabase Auth). There is no anonymous
+  sign-in, so every row on the server belongs to a real account.
+- **Sign in once, then the session stays on the phone.** supabase-kt saves the session (access
+  and refresh token) on the device, so later launches skip the sign-in screen and the app works
+  offline from Room. The token is refreshed when the network is back; only the first sign-in
+  needs internet.
 - Every recipe and meal-plan row has `owner_id = auth.uid()`; RLS (#51) lets a user see and change
   only their own rows. Rows with `is_public = true` can also be read (not changed) by other users.
-- **Stored on the server:** recipes, meal plan, favorites, profile `display_name`.
+- **The data follows the account.** Signing in after a reinstall or on another phone downloads
+  that user's recipes, plan and favorites into Room (#25); on such a phone the starter recipes
+  come from the server instead of being seeded again.
+- **Sign out** clears the local database and the pending changes of that user, then shows the
+  sign-in screen.
+- **Stored on the server:** the account email (only in Supabase Auth, needed to sign in), recipes,
+  meal plan, favorites, profile `display_name`.
   **Kept only on the phone:** shopping-list checks, ingredient-recognition photos (#61).
-  No email, phone number or real name is collected.
-- **An identity belongs to an install, not to a person.** Uninstalling the app or clearing its
-  data creates a new anonymous user, and a second phone is a different user; neither sees the
-  first user's private data.
-- **Next step (after sync):** let a user turn the anonymous account into an email account
-  (Supabase keeps the same user id when an email is linked). The data then follows the person to a
-  reinstall or another phone. No table changes are needed, because rows are keyed by that id.
-
-### Accounts (proposed, to agree as a team)
-
-Anonymous-only identity is enough to build and test sync, but it does not meet the app's goal:
-recipes, the meal plan and favorites are meant to follow the user, and today they are lost on a
-reinstall and invisible on a second phone. Proposed design:
-
-1. **Start anonymous.** First launch works at once, also offline; the app signs in anonymously
-   when the network is available.
-2. **Optional upgrade.** From settings the user creates an account with email + password. The
-   app links the email to the current anonymous user (Supabase `updateUser` with an email, then
-   email confirmation), so the user id and every row stay the same.
-3. **Sign in on another phone or after a reinstall** with the same email. The sync then downloads
-   that user's recipes, plan and favorites into Room (#25).
-4. **Signing in on a phone that already has anonymous local data:** the app asks whether to keep
-   that data (upload it under the signed-in user) or discard it. Conflicts follow the normal
-   last-write-wins rule.
-5. **Sign out** clears the local database and pending changes of that user, then starts a new
-   anonymous session.
-
-What it needs: a small account screen (create account, sign in, sign out), email confirmation
-enabled in Supabase, and handling in the repositories for switching users. No table changes:
-every row is already keyed by the user id. Not part of an M2 issue yet; it follows once sync works.
+  No phone number or real name is collected.
+- What it needs: a sign-in screen (create account, sign in, sign out) and email confirmation
+  enabled in Supabase. No table changes: every row is already keyed by the user id.
 
 ### Deletion
 Deletes are **soft**: the row stays with `is_deleted = true` and a new `updated_at`, so the
-deletion syncs like any other change and other devices learn about it. Rows may be purged later.
+deletion syncs like any other change and other devices learn about it.
+
+Future improvement (not in M2): a scheduled cleanup that removes rows deleted more than 15 days
+ago. A phone that stays offline longer than that would miss the deletion, so it would need a full
+refresh instead of a "changed since" sync.
 
 ### Conflict policy
 - **Last write wins** by `updated_at`: when the phone and the server both changed a row, the
@@ -168,12 +156,12 @@ deletion syncs like any other change and other devices learn about it. Rows may 
 | Decision | Chosen | Alternatives | Why |
 | --- | --- | --- | --- |
 | Backend | Supabase | Firebase, own REST API | Postgres + REST + Auth ready-made; SQL schema kept in the repo; free tier is enough. Cost: depends on an external service |
-| IDs | text UUID from the phone, unique per owner `(owner_id, id)` | server auto-increment; local id + remote id; globally unique `id` | an offline recipe has a stable id at once, so planned meals can point to it before upload; the owner is part of the key because starter recipes use the same ids on every phone |
+| IDs | text UUID from the phone as the only key, `owner_id` as a foreign key | server auto-increment; local id + remote id; key `(owner_id, id)` | an offline recipe has a stable id at once, so planned meals can point to it before upload; with random UUIDs also for starter recipes and ingredients (#25) the id is unique on its own, so no composite keys are needed |
 | Deletion | soft delete (`is_deleted`) | hard delete | a deleted row must still reach other devices; Room already has the column |
 | Conflicts | last write wins on `updated_at` | version counter, manual merge | simple and deterministic; Room already bumps `updated_at` on every write (#24) |
-| Ingredients | separate `ingredients` table keyed by `(owner_id, recipe_id, position)`, replaced as a list on upload | `jsonb` column in `recipes`; table with its own ids | matches the relational model asked for in #50 and allows server-side queries; keying by position avoids syncing local ids. Cost: a recipe upload writes two tables |
-| Meal plan on the server | yes, local-first | phone only | server copy is ready for multi-device use once accounts can be linked to an email; screens still work offline from Room |
+| Ingredients | separate `ingredients` table with its own UUID `id`, `recipe_id` as a foreign key, `position` for order; replaced as a list on upload | `jsonb` column in `recipes`; key `(owner_id, recipe_id, position)` | matches the relational model asked for in #50 and allows server-side queries; a unique id per ingredient is simpler once Room uses UUIDs (#25). Cost: a recipe upload writes two tables |
+| Meal plan on the server | yes, local-first | phone only | the plan follows the account to another phone; screens still work offline from Room |
 | Recipe visibility | private + `is_public` flag | all public | users only see their own data by default; public recipes form the online catalog and can be favorited and reviewed (#59, #63) |
 | Favorites | separate `favorites` table per user, `is_favorite` flag | `is_favorite` column on the recipe | a recipe column would let only the owner favorite it, and one user's favorite would show for everyone; a per-user table works for own and public recipes and keeps unmarking syncable |
-| Identity | anonymous Supabase Auth + `profiles`; email upgrade as the next step | email login from the start; no auth | real `auth.uid()` for RLS and no barrier on first launch, even offline; no personal data stored. Cost: data does not follow a person to another phone until the email upgrade exists |
+| Identity | required email + password sign-in (Supabase Auth), session kept on the phone, + `profiles` | anonymous sign-in with a later email upgrade; no auth | every row belongs to a real account, so access control and tracking per account stay simple and the data follows the user to a reinstall or another phone; after the first sign-in the app works offline. Agreed in the review of PR #76. Cost: the first launch needs internet, and the email is stored in Supabase Auth |
 | API key | publishable key | legacy anon key | legacy keys are retired in early 2027 |
