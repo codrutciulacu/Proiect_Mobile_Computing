@@ -17,7 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
@@ -26,10 +27,10 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 fun RecipeScreenView(
     modifier: Modifier = Modifier,
     onRecipeClick: (Recipe) -> Unit = {},
-    viewModel: RecipeListViewModel = viewModel()
+    viewModel: RecipeListViewModel = hiltViewModel()
 ) {
-    val categories = listOf("All", "Quick Dinner", "High Protein", "Breakfast")
-
+    val categories = listOf(ALL_CATEGORIES, "Quick Dinner", "High Protein", "Breakfast")
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -39,11 +40,17 @@ fun RecipeScreenView(
     ) {
         // Search Bar
         OutlinedTextField(
-            value = viewModel.searchQuery,
-            onValueChange = { viewModel.searchQuery = it },
+            value = state.query,
+            onValueChange = viewModel::onQueryChange,
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Search recipes, ingredients...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
             shape = RoundedCornerShape(24.dp),
             singleLine = true
         )
@@ -57,27 +64,45 @@ fun RecipeScreenView(
         ) {
             categories.forEach { category ->
                 FilterChip(
-                    selected = viewModel.selectedCategory == category,
-                    onClick = { viewModel.selectedCategory = category },
+                    selected = state.selectedCategory == category,
+                    onClick = { viewModel.onCategorySelected(category) },
                     label = { Text(category) },
-                    leadingIcon = if (viewModel.selectedCategory == category) {
-                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    leadingIcon = if (state.selectedCategory == category) {
+                        {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     } else null
                 )
             }
         }
 
         // Recipe Catalog List
-        if (viewModel.filteredRecipes.isEmpty()) {
+        if (!state.isLoading && state.recipes.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.SearchOff, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text(text = "No recipes found", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.SearchOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = "No recipes found",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         } else {
@@ -87,8 +112,12 @@ fun RecipeScreenView(
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(viewModel.filteredRecipes) { recipe ->
-                    RecipeCatalogCard(recipe = recipe, onClick = { onRecipeClick(recipe) })
+                items(state.recipes) { recipe ->
+                    RecipeCatalogCard(
+                        recipe = recipe,
+                        onClick = { onRecipeClick(recipe) },
+                        onFavoriteClick = { viewModel.toggleFavorite(recipe) }
+                    )
                 }
             }
         }
@@ -96,7 +125,11 @@ fun RecipeScreenView(
 }
 
 @Composable
-fun RecipeCatalogCard(recipe: Recipe, onClick: () -> Unit) {
+fun RecipeCatalogCard(
+    recipe: Recipe,
+    onClick: () -> Unit,
+    onFavoriteClick: () -> Unit = {}
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -160,18 +193,42 @@ fun RecipeCatalogCard(recipe: Recipe, onClick: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
-                            Text(text = "${recipe.prepTimeMinutes} mins", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Timer,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = "${recipe.prepTimeMinutes} mins",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
-                            Text(text = "${recipe.calories} kcal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.LocalFireDepartment,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = "${recipe.calories} kcal",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
                     }
                 }
             }
-            IconButton(onClick = { /* Toggle favorite */ }) {
+            IconButton(onClick = onFavoriteClick) {
                 Icon(
                     imageVector = if (recipe.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Favorite",

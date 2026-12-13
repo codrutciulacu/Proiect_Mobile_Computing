@@ -1,26 +1,62 @@
 package com.university.proiect.mobile.computing.ui.screens.recipelist
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.university.proiect.mobile.computing.data.repository.RecipeFilter
 import com.university.proiect.mobile.computing.data.repository.RecipeRepository
+import com.university.proiect.mobile.computing.model.Recipe
+import com.university.proiect.mobile.computing.ui.stateInUi
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+const val ALL_CATEGORIES = "All"
+
+data class RecipeListUiState(
+    val isLoading: Boolean = true,
+    val recipes: List<Recipe> = emptyList(),
+    val query: String = "",
+    val selectedCategory: String = ALL_CATEGORIES
+)
 
 @HiltViewModel
 class RecipeListViewModel @Inject constructor(
     private val repository: RecipeRepository
 ) : ViewModel() {
 
-    var searchQuery by  mutableStateOf("")
-    var selectedCategory by mutableStateOf("All")
+    private val searchQuery = MutableStateFlow("")
+    private val selectedCategory = MutableStateFlow(ALL_CATEGORIES)
 
+    private val filter = combine(searchQuery, selectedCategory) { query, category ->
+        RecipeFilter(query = query, category = category.takeUnless { it == ALL_CATEGORIES })
+    }
 
-    val filteredRecipes = com.university.proiect.mobile.computing.data.RecipeRepository.sampleRecipes.filter { recipe ->
-        val matchesSearch = recipe.title.contains(searchQuery, ignoreCase = true) ||
-                recipe.ingredients.any { it.contains(searchQuery, ignoreCase = true) }
-        val matchesCategory = selectedCategory == "All" || recipe.category.equals(selectedCategory, ignoreCase = true)
-        matchesSearch && matchesCategory
+    val uiState = combine(
+        repository.observeSearch(filter),
+        searchQuery,
+        selectedCategory
+    ) { recipes, query, category ->
+        RecipeListUiState(
+            isLoading = false,
+            recipes = recipes,
+            query = query,
+            selectedCategory = category
+        )
+    }.stateInUi(viewModelScope, RecipeListUiState())
+
+    fun onQueryChange(query: String) {
+        searchQuery.value = query
+    }
+
+    fun onCategorySelected(category: String) {
+        selectedCategory.value = category
+    }
+
+    fun toggleFavorite(recipe: Recipe){
+        viewModelScope.launch {
+            repository.setFavorite(recipe.id, !recipe.isFavorite)
+        }
     }
 }
