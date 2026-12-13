@@ -9,6 +9,7 @@ import com.university.proiect.mobile.computing.data.local.entity.FavoriteState
 import com.university.proiect.mobile.computing.data.local.entity.IngredientEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeWithIngredients
+import com.university.proiect.mobile.computing.data.local.entity.RowSyncState
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -166,7 +167,7 @@ abstract class RecipeDao {
             )
         )
         deleteIngredientsFor(recipe.id)
-        insertIngredients(ingredients.map { it.copy(id = 0, recipeId = recipe.id) })
+        insertIngredients(ingredients.map { it.copy(recipeId = recipe.id) })
     }
 
     /**
@@ -264,8 +265,44 @@ abstract class RecipeDao {
             )
         )
         deleteIngredientsFor(id)
-        insertIngredients(serverIngredients.map { it.copy(id = 0, recipeId = id) })
+        insertIngredients(serverIngredients.map { it.copy(recipeId = id) })
         return true
+    }
+
+    // ---------- Refresh from the server (#25) ----------
+
+    @Query("SELECT updated_at, pending_sync FROM recipes WHERE id = :id")
+    protected abstract suspend fun getSyncState(id: String): RowSyncState?
+
+    /**
+     * Writes a recipe downloaded from the server (#25).
+     *
+     * - Not in Room: inserted as synced; a downloaded deletion of an unknown recipe is ignored.
+     * - In Room with a change not uploaded yet: left alone. The upload (#26) sends it and the
+     *   conflict policy decides; a refresh never erases an unsynced edit.
+     * - In Room and already as new as the server copy: left alone.
+     * - Otherwise replaced through [replaceWithServerCopy] (removed if deleted on the server),
+     *   keeping the local favorite columns (#59).
+     *
+     * @param serverCopy null when the recipe is deleted on the server.
+     * @return true if Room changed.
+     */
+    @Transaction
+    open suspend fun applyDownloadedRecipe(
+        id: String,
+        serverVersion: Long,
+        serverCopy: RecipeEntity?,
+        serverIngredients: List<IngredientEntity>
+    ): Boolean {
+        val local = getSyncState(id)
+        if (local == null) {
+            if (serverCopy == null) return false
+            upsertRecipe(serverCopy.copy(id = id, updatedAt = serverVersion, pendingSync = false, isDeleted = false))
+            insertIngredients(serverIngredients.map { it.copy(recipeId = id) })
+            return true
+        }
+        if (local.pendingSync || local.updatedAt >= serverVersion) return false
+        return replaceWithServerCopy(id, local.updatedAt, serverCopy?.copy(updatedAt = serverVersion), serverIngredients)
     }
 
     // ---------- Favorites sync (#59) ----------

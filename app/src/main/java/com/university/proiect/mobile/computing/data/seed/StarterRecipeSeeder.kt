@@ -8,6 +8,9 @@ import com.university.proiect.mobile.computing.data.local.dao.RecipeDao
  * Safe to call on every app start:
  * - does nothing if any recipe row exists (including recipes the user deleted),
  * - never updates existing rows, so user edits are not overwritten.
+ *
+ * The starter ids are random (#25), so it is this empty-table check, not the ids, that keeps a
+ * second call from adding the recipes twice.
  */
 class StarterRecipeSeeder(
     private val recipeDao: RecipeDao,

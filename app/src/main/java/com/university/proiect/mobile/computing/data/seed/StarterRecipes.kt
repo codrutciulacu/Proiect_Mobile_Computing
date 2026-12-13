@@ -3,12 +3,13 @@ package com.university.proiect.mobile.computing.data.seed
 import com.university.proiect.mobile.computing.data.local.entity.IngredientEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeWithIngredients
+import java.util.UUID
 
 /**
  * Recipes inserted on a clean install so the app has content before the first sync.
  *
- * Ids are fixed and prefixed with "starter-" so they are the same on every device and can
- * never collide with UUIDs of recipes created by users.
+ * Every seeding gives each recipe and ingredient a new random UUID (#25, agreed in PR #76), so
+ * the starter recipes of two users never share an id on the server.
  *
  * Ingredients carry a structured quantity and unit where it makes sense, so the shopping
  * list (#20) can add them up.
@@ -18,7 +19,6 @@ object StarterRecipes {
     private data class Line(val name: String, val quantity: Double? = null, val unit: String? = null)
 
     private class Starter(
-        val id: String,
         val title: String,
         val prepTimeMinutes: Int,
         val calories: Int,
@@ -31,7 +31,6 @@ object StarterRecipes {
 
     private val starters = listOf(
         Starter(
-            id = "starter-lemon-garlic-pasta",
             title = "Lemon Garlic Butter Pasta",
             prepTimeMinutes = 15,
             calories = 520,
@@ -54,7 +53,6 @@ object StarterRecipes {
             )
         ),
         Starter(
-            id = "starter-chicken-fajitas",
             title = "One-Pan Chicken Fajitas",
             prepTimeMinutes = 20,
             calories = 450,
@@ -77,7 +75,6 @@ object StarterRecipes {
             )
         ),
         Starter(
-            id = "starter-avocado-egg-toast",
             title = "Avocado Egg Toast",
             prepTimeMinutes = 10,
             calories = 380,
@@ -99,7 +96,6 @@ object StarterRecipes {
             )
         ),
         Starter(
-            id = "starter-beef-stir-fry",
             title = "Quick Beef Stir Fry",
             prepTimeMinutes = 18,
             calories = 560,
@@ -125,13 +121,20 @@ object StarterRecipes {
     )
 
     /**
-     * The starter recipes as database rows. Not marked pending: they ship with the app on
-     * every device, so there is nothing to upload.
+     * The starter recipes as database rows, with new ids from [newId].
+     *
+     * They are marked pending, so the first sync uploads them to the user's account (PR #80):
+     * a known account on a new phone then downloads them like any other recipe. Starter
+     * favorites are pending too, so they reach the favorites table (#59).
      */
-    fun asEntities(updatedAt: Long): List<RecipeWithIngredients> = starters.map { s ->
+    fun asEntities(
+        updatedAt: Long,
+        newId: () -> String = { UUID.randomUUID().toString() }
+    ): List<RecipeWithIngredients> = starters.map { s ->
+        val recipeId = newId()
         RecipeWithIngredients(
             recipe = RecipeEntity(
-                id = s.id,
+                id = recipeId,
                 title = s.title,
                 prepTimeMinutes = s.prepTimeMinutes,
                 calories = s.calories,
@@ -140,11 +143,14 @@ object StarterRecipes {
                 rating = s.rating,
                 isFavorite = s.isFavorite,
                 updatedAt = updatedAt,
-                pendingSync = false
+                pendingSync = true,
+                favoriteUpdatedAt = if (s.isFavorite) updatedAt else 0,
+                favoritePending = s.isFavorite
             ),
             ingredients = s.ingredients.mapIndexed { index, line ->
                 IngredientEntity(
-                    recipeId = s.id,
+                    id = newId(),
+                    recipeId = recipeId,
                     position = index,
                     name = line.name,
                     quantity = line.quantity,

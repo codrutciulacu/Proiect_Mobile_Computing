@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.university.proiect.mobile.computing.data.local.AppDatabase
+import com.university.proiect.mobile.computing.data.local.entity.RecipeWithIngredients
 import com.university.proiect.mobile.computing.data.repository.OfflineFirstRecipeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class StarterRecipeSeederTest {
@@ -52,11 +54,37 @@ class StarterRecipeSeederTest {
     }
 
     @Test
-    fun starterRecipesAreNotPendingSync() = runTest {
+    fun starterRecipesArePendingSoTheFirstSyncUploadsThem() = runTest {
         seeder.seedIfEmpty()
 
-        val row = db.recipeDao().getById("starter-chicken-fajitas")!!.recipe
-        assertFalse(row.pendingSync)
+        val pending = db.recipeDao().getPending()
+        assertEquals(4, pending.size)
+        // Starters seeded as favorites also wait for the favorites upload (#59).
+        val favorites = pending.filter { it.recipe.isFavorite }.map { it.recipe.id }.toSet()
+        assertTrue(favorites.isNotEmpty())
+        assertEquals(favorites, db.recipeDao().getPendingFavorites().map { it.recipeId }.toSet())
+    }
+
+    @Test
+    fun starterRecipesAndIngredientsGetRandomUuids() = runTest {
+        seeder.seedIfEmpty()
+
+        val rows = db.recipeDao().observeAll().first()
+        val ids = rows.map { it.recipe.id } + rows.flatMap { r -> r.ingredients.map { it.id } }
+        ids.forEach { UUID.fromString(it) } // throws if it is not a UUID
+        assertEquals(ids.size, ids.toSet().size)
+    }
+
+    @Test
+    fun twoSeedingsNeverShareIds() {
+        // Two users (or two phones of new accounts) seed separately: no id may repeat (#25, PR #76).
+        fun ids(rows: List<RecipeWithIngredients>) =
+            rows.flatMap { r -> listOf(r.recipe.id) + r.ingredients.map { it.id } }.toSet()
+
+        val first = ids(StarterRecipes.asEntities(0L))
+        val second = ids(StarterRecipes.asEntities(0L))
+
+        assertTrue(first.intersect(second).isEmpty())
     }
 
     @Test
@@ -79,12 +107,13 @@ class StarterRecipeSeederTest {
     @Test
     fun userEditsAreNotOverwritten() = runTest {
         seeder.seedIfEmpty()
-        val pasta = repository.observeRecipe("starter-lemon-garlic-pasta").first()!!
+        val pastaId = db.starterId(StarterTitles.PASTA)
+        val pasta = repository.observeRecipe(pastaId).first()!!
         repository.saveRecipe(pasta.copy(title = "My Pasta"))
 
         seeder.seedIfEmpty()
 
-        assertEquals("My Pasta", repository.observeRecipe("starter-lemon-garlic-pasta").first()!!.title)
+        assertEquals("My Pasta", repository.observeRecipe(pastaId).first()!!.title)
     }
 
     @Test
