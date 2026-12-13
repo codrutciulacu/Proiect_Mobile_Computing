@@ -22,7 +22,12 @@ import java.util.concurrent.TimeUnit
  *   functions on their own dispatchers.
  * - RETRY waits longer each time (exponential backoff, from 30 seconds).
  *
- * When to start a sync (after an edit, at app start) is #28: call [enqueue].
+ * When a sync starts (#28): at app start, after each sign-in (SpoonfulApplication) and after
+ * every local write (the repositories' requestSync).
+ *
+ * WorkManager builds this worker by reflection with the default WorkerFactory; it reaches the
+ * hand-built [SyncRunner] through SpoonfulApplication, which is still the Application class
+ * under Hilt, so no HiltWorkerFactory is needed.
  */
 class SyncWorker(
     context: Context,
@@ -53,13 +58,21 @@ class SyncWorker(
                 .build()
 
         /**
-         * Asks for a sync (#28). Unique work: at most one sync at a time. A request made while
-         * one is running is added after it (an edit made during the run is not missed);
-         * after a failed run it replaces it.
+         * Asks for a sync (#28). Returns at once; the write that called it never waits.
+         *
+         * Unique work with [ExistingWorkPolicy.REPLACE], so there is never more than one sync
+         * request, however many edits are made offline or while a run is retrying:
+         * - a request still waiting (for the network, or for its backoff) is swapped for the
+         *   new one; one run uploads every pending row anyway;
+         * - a running sync is stopped and started again, so an edit made during the run is
+         *   uploaded too. Stopping is safe: each row's pending flag is cleared only after the
+         *   server accepted it, and a re-upload of the same version changes nothing.
+         * APPEND_OR_REPLACE was not used: it adds one worker per edit to the chain, so the
+         * queue would grow without bound while the phone is offline.
          */
         fun enqueue(context: Context) {
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request())
+                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, request())
         }
     }
 }

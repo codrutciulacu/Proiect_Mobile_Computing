@@ -22,12 +22,15 @@ import java.util.UUID
  * @param dispatcher where mapping and database work runs. Room already runs its queries
  *   off the main thread; this also moves the entity -> domain mapping there.
  * @param clock current time in epoch millis; injected so tests can control it.
+ * @param requestSync called after every local write that marks data for upload (#28); the app
+ *   passes SyncWorker.enqueue. Must return at once: a write never waits for the sync.
  */
 class OfflineFirstRecipeRepository(
     private val recipeDao: RecipeDao,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val idGenerator: () -> String = { UUID.randomUUID().toString() }
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val requestSync: () -> Unit = {}
 ) : RecipeRepository {
 
     override fun observeRecipes(): Flow<List<Recipe>> =
@@ -73,7 +76,9 @@ class OfflineFirstRecipeRepository(
 
     override suspend fun setFavorite(id: String, isFavorite: Boolean): Boolean =
         withContext(dispatcher) {
-            recipeDao.setFavorite(id, isFavorite, updatedAt = clock()) > 0
+            val changed = recipeDao.setFavorite(id, isFavorite, updatedAt = clock()) > 0
+            if (changed) requestSync()
+            changed
         }
 
     override suspend fun saveRecipe(recipe: Recipe) = withContext(dispatcher) {
@@ -82,10 +87,12 @@ class OfflineFirstRecipeRepository(
             recipe = recipe.toEntity(updatedAt = clock(), pendingSync = true),
             ingredients = recipe.toIngredientEntities()
         )
+        requestSync()
     }
 
     override suspend fun deleteRecipe(id: String) = withContext(dispatcher) {
         recipeDao.markDeleted(id, updatedAt = clock())
+        requestSync()
     }
 }
 
