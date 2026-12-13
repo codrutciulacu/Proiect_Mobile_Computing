@@ -1,5 +1,7 @@
 package com.university.proiect.mobile.computing.ui.auth
 
+import com.university.proiect.mobile.computing.ui.screens.auth.AuthMode
+import com.university.proiect.mobile.computing.ui.screens.auth.validateCredentials
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -29,7 +31,9 @@ class AuthMessagesTest {
 
     @Test
     fun emptyPassword_isRejected() {
-        assertEquals("Enter your password.", validateCredentials("ana@example.com", "", AuthMode.SignIn))
+        assertEquals("Enter your password.",
+            validateCredentials("ana@example.com", "", AuthMode.SignIn)
+        )
     }
 
     @Test

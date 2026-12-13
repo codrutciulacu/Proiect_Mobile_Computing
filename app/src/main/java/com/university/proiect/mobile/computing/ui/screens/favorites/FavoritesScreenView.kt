@@ -18,9 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.university.proiect.mobile.computing.data.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
-import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeListViewModel
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
 @Composable
