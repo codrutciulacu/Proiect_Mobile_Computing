@@ -1,8 +1,10 @@
 package com.university.proiect.mobile.computing.data.sync
 
+import com.university.proiect.mobile.computing.data.remote.FavoriteRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.MealPlanRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.RecipeRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.RemoteError
+import com.university.proiect.mobile.computing.data.remote.RemoteFavorite
 import com.university.proiect.mobile.computing.data.remote.RemoteMeal
 import com.university.proiect.mobile.computing.data.remote.RemoteRecipe
 import com.university.proiect.mobile.computing.data.remote.RemoteResult
@@ -24,7 +26,8 @@ class PendingChangeUploaderTest {
 
     private class FakeStore(
         val recipes: MutableList<PendingRecipe> = mutableListOf(),
-        val meals: MutableList<PendingMeal> = mutableListOf()
+        val meals: MutableList<PendingMeal> = mutableListOf(),
+        val favorites: MutableList<PendingFavorite> = mutableListOf()
     ) : PendingChangeStore {
         /** Ids edited again during the upload: markSynced returns false for them. */
         val editedDuringUpload = mutableSetOf<String>()
@@ -32,9 +35,11 @@ class PendingChangeUploaderTest {
 
         override suspend fun pendingRecipes() = recipes.toList()
         override suspend fun pendingMeals() = meals.toList()
+        override suspend fun pendingFavorites() = favorites.toList()
         override suspend fun markRecipeSynced(id: String, version: Long) = markSynced(id)
         override suspend fun markMealSynced(id: String, version: Long) = markSynced(id)
-        override fun observePendingCount(): Flow<Int> = flowOf(recipes.size + meals.size)
+        override suspend fun markFavoriteSynced(recipeId: String, version: Long) = markSynced("fav $recipeId")
+        override fun observePendingCount(): Flow<Int> = flowOf(recipes.size + meals.size + favorites.size)
 
         private fun markSynced(id: String): Boolean {
             if (id in editedDuringUpload) return false
@@ -79,15 +84,33 @@ class PendingChangeUploaderTest {
         }
     }
 
+    private class FakeFavoriteRemote(private val log: MutableList<String>) : FavoriteRemoteDataSource {
+        val answers = mutableMapOf<String, RemoteResult<UploadOutcome>>()
+        val serverCopies = mutableMapOf<String, RemoteFavorite>()
+
+        override suspend fun fetchFavoritesChangedSince(sinceMillis: Long) =
+            RemoteResult.Success(serverCopies.values.toList())
+        override suspend fun fetchFavorite(recipeId: String) = RemoteResult.Success(serverCopies[recipeId])
+        override suspend fun upsertFavorite(recipeId: String, isFavorite: Boolean, updatedAt: Long): RemoteResult<UploadOutcome> {
+            log += "favorite $recipeId=$isFavorite"
+            return answers[recipeId] ?: RemoteResult.Success(UploadOutcome.SAVED)
+        }
+    }
+
     private class FakeServerCopyWriter : ServerCopyWriter {
         val appliedRecipes = mutableListOf<RemoteRecipe>()
         val appliedMeals = mutableListOf<RemoteMeal>()
+        val appliedFavorites = mutableListOf<RemoteFavorite>()
         override suspend fun applyRecipe(remote: RemoteRecipe, expectedLocalVersion: Long): Boolean {
             appliedRecipes += remote
             return true
         }
         override suspend fun applyMeal(remote: RemoteMeal, expectedLocalVersion: Long): Boolean {
             appliedMeals += remote
+            return true
+        }
+        override suspend fun applyFavorite(remote: RemoteFavorite, expectedLocalVersion: Long): Boolean {
+            appliedFavorites += remote
             return true
         }
     }
@@ -97,8 +120,9 @@ class PendingChangeUploaderTest {
     private val store = FakeStore()
     private val recipeRemote = FakeRecipeRemote()
     private val mealRemote = FakeMealRemote(recipeRemote.calls)
+    private val favoriteRemote = FakeFavoriteRemote(recipeRemote.calls)
     private val writer = FakeServerCopyWriter()
-    private val uploader = PendingChangeUploader(store, recipeRemote, mealRemote, writer)
+    private val uploader = PendingChangeUploader(store, recipeRemote, mealRemote, favoriteRemote, writer)
 
     private fun recipe(id: String) = Recipe(
         id = id, title = "Recipe $id", prepTimeMinutes = 10, calories = 300,
@@ -246,5 +270,76 @@ class PendingChangeUploaderTest {
         val second = uploader.uploadAll()
 
         assertEquals(first, second)
+    }
+
+    // ---------- Favorites (#59) ----------
+
+    @Test
+    fun favoritesAreUploadedAfterRecipesAndMarkedSynced() = runTest {
+        store.favorites += PendingFavorite("r1", isFavorite = true, version = 1_000)
+        store.recipes += pendingRecipe("r1")
+
+        val report = uploader.uploadAll()
+
+        assertEquals(listOf("upsert r1", "favorite r1=true"), recipeRemote.calls)
+        assertEquals(listOf("r1", "fav r1"), store.synced)
+        assertEquals(2, report.uploaded)
+    }
+
+    @Test
+    fun unmarkIsUploadedAsFalse() = runTest {
+        store.favorites += PendingFavorite("r1", isFavorite = false, version = 1_000)
+
+        uploader.uploadAll()
+
+        assertEquals(listOf("favorite r1=false"), recipeRemote.calls)
+    }
+
+    @Test
+    fun whenServerHasANewerFavoriteItGoesIntoRoom() = runTest {
+        store.favorites += PendingFavorite("r1", isFavorite = true, version = 1_000)
+        favoriteRemote.answers["r1"] = RemoteResult.Success(UploadOutcome.SERVER_IS_NEWER)
+        val serverCopy = RemoteFavorite("r1", isFavorite = false, updatedAt = 2_000)
+        favoriteRemote.serverCopies["r1"] = serverCopy
+
+        val report = uploader.uploadAll()
+
+        assertEquals(listOf(serverCopy), writer.appliedFavorites)
+        assertEquals(1, report.serverWon)
+    }
+
+    @Test
+    fun favoriteOfARecipeNotOnTheServerYetIsRetried() = runTest {
+        store.favorites += PendingFavorite("starter-1", isFavorite = true, version = 1_000)
+        favoriteRemote.answers["starter-1"] = failure(RemoteError.MissingReference)
+
+        val report = uploader.uploadAll()
+
+        assertTrue(store.synced.isEmpty())
+        assertEquals(1, report.retryLater)
+        assertEquals(UploadRunOutcome.RETRY, report.outcome)
+    }
+
+    @Test
+    fun favoriteOfARefusedRecipeIsNotRetriedForever() = runTest {
+        store.recipes += pendingRecipe("r1")
+        store.favorites += PendingFavorite("r1", isFavorite = true, version = 1_000)
+        recipeRemote.answers["r1"] = failure(RemoteError.Forbidden)
+        favoriteRemote.answers["r1"] = failure(RemoteError.MissingReference)
+
+        val report = uploader.uploadAll()
+
+        assertEquals(2, report.failed)
+        assertEquals(0, report.retryLater)
+    }
+
+    @Test
+    fun favoriteTappedAgainDuringUploadStaysPending() = runTest {
+        store.favorites += PendingFavorite("r1", isFavorite = true, version = 1_000)
+        store.editedDuringUpload += "fav r1"
+
+        val report = uploader.uploadAll()
+
+        assertEquals(1, report.changedDuringUpload)
     }
 }
