@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.ui.screens
+package com.university.proiect.mobile.computing.ui.screens.favorites
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,16 +15,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.university.proiect.mobile.computing.data.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
+import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeListViewModel
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
 @Composable
 fun FavoritesScreenView(
     modifier: Modifier = Modifier,
-    onRecipeClick: (Recipe) -> Unit = {}
+    onRecipeClick: (Recipe) -> Unit = {},
+    viewModel: FavoritesViewModel = viewModel()
 ) {
-    val favoriteRecipes = RecipeRepository.sampleRecipes.filter { it.isFavorite }
+    val favorites by viewModel.favoriteRecipes.collectAsStateWithLifecycle(emptyList())
 
     Column(
         modifier = modifier
@@ -68,16 +72,28 @@ fun FavoritesScreenView(
             }
         }
 
-        if (favoriteRecipes.isEmpty()) {
+        if (favorites.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.FavoriteBorder, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
-                    Text(text = "No favorite recipes yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.FavoriteBorder,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = "No favorite recipes yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         } else {
@@ -87,7 +103,7 @@ fun FavoritesScreenView(
                     .weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(favoriteRecipes) { recipe ->
+                items(favorites) { recipe ->
                     FavoriteRecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe) })
                 }
             }
@@ -96,7 +112,11 @@ fun FavoritesScreenView(
 }
 
 @Composable
-fun FavoriteRecipeCard(recipe: Recipe, onClick: () -> Unit) {
+fun FavoriteRecipeCard(
+    recipe: Recipe,
+    onClick: () -> Unit,
+    viewModel: FavoritesViewModel = viewModel()
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -155,18 +175,42 @@ fun FavoriteRecipeCard(recipe: Recipe, onClick: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
-                            Text(text = "${recipe.prepTimeMinutes} mins", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Timer,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = "${recipe.prepTimeMinutes} mins",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.outline)
-                            Text(text = "${recipe.calories} kcal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.LocalFireDepartment,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.outline
+                            )
+                            Text(
+                                text = "${recipe.calories} kcal",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline
+                            )
                         }
                     }
                 }
             }
-            IconButton(onClick = { /* Remove favorite */ }) {
+            IconButton(onClick = { viewModel.onRemoveFavorite(recipe.id) }) {
                 Icon(
                     imageVector = Icons.Default.Favorite,
                     contentDescription = "Favorite",
