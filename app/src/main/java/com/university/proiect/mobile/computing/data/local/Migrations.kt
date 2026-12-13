@@ -22,6 +22,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * - 1: recipes, ingredients, planned_meals (with sync fields).
  * - 2: shopping_checks, the device-local check-off state of the shopping list (#60).
  * - 3: reviews, the cached copy of the reviews read from Supabase (#62).
+ * - 4: recipes.favorite_updated_at and recipes.favorite_pending, the sync state of the
+ *      favorite flag (#59).
  */
 object Migrations {
 
@@ -66,6 +68,26 @@ object Migrations {
         }
     }
 
+    /**
+     * 3 -> 4: the favorite flag gets its own sync state (#59).
+     *
+     * Favorites marked before this version were never uploaded, so they become pending, with
+     * the recipe's last change as their version. Unmarked recipes stay as they are: the server
+     * has no favorite row for them, which already means "not a favorite".
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `recipes` ADD COLUMN `favorite_updated_at` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `recipes` ADD COLUMN `favorite_pending` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                """
+                UPDATE `recipes` SET `favorite_pending` = 1, `favorite_updated_at` = `updated_at`
+                WHERE `is_favorite` = 1 AND `is_deleted` = 0
+                """.trimIndent()
+            )
+        }
+    }
+
     /** Every migration, oldest first. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

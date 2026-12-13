@@ -115,4 +115,36 @@ class MigrationTest {
         val missing = (2..AppDatabase.DATABASE_VERSION).filterNot { it in covered }
         assertTrue("No migration to version(s) $missing", missing.isEmpty())
     }
+
+    @Test
+    fun migrate3To4MakesExistingFavoritesPending() {
+        // A user on version 3 with one favorite and one normal recipe, never synced.
+        helper.createDatabase(testDb, 3).apply {
+            listOf("r1" to 1, "r2" to 0).forEach { (id, favorite) ->
+                insert("recipes", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                    put("id", id); put("title", "Recipe $id"); put("prep_time_minutes", 15)
+                    put("calories", 500); put("instructions", "Boil."); put("category", "Quick Dinner")
+                    put("rating", 4.5); put("is_favorite", favorite); put("updated_at", 10L)
+                    put("pending_sync", 0); put("is_deleted", 0)
+                })
+            }
+            close()
+        }
+
+        // Runs MIGRATION_3_4 and checks the result against 4.json.
+        helper.runMigrationsAndValidate(testDb, 4, true, Migrations.MIGRATION_3_4).close()
+
+        val db = openWithRoom()
+        runBlocking {
+            val favorite = db.recipeDao().getById("r1")!!.recipe
+            assertTrue(favorite.isFavorite && favorite.favoritePending)
+            assertEquals(10L, favorite.favoriteUpdatedAt) // the recipe's last change
+            assertTrue(!favorite.pendingSync) // the recipe itself is not uploaded again
+
+            val normal = db.recipeDao().getById("r2")!!.recipe
+            assertTrue(!normal.favoritePending)
+            assertEquals(0L, normal.favoriteUpdatedAt)
+        }
+        db.close()
+    }
 }

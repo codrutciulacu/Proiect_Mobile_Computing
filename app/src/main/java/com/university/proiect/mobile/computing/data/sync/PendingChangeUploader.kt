@@ -1,5 +1,6 @@
 package com.university.proiect.mobile.computing.data.sync
 
+import com.university.proiect.mobile.computing.data.remote.FavoriteRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.MealPlanRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.RecipeRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.RemoteError
@@ -41,8 +42,8 @@ data class UploadReport(
 /**
  * Uploads the local changes waiting in [store] (#26).
  *
- * Recipes go first, then planned meals, because a meal on the server must point to a recipe
- * that is already there. For every change:
+ * Recipes go first, then planned meals and favorites (#59), because a meal or a favorite on
+ * the server must point to a recipe that is already there. For every change:
  * - saved on the server: marked as synced (if it was edited again meanwhile, it stays pending);
  * - the server has a newer version: last write wins ([resolveConflict]), so the server copy
  *   is written into Room through [serverCopies];
@@ -56,6 +57,7 @@ class PendingChangeUploader(
     private val store: PendingChangeStore,
     private val recipes: RecipeRemoteDataSource,
     private val meals: MealPlanRemoteDataSource,
+    private val favorites: FavoriteRemoteDataSource,
     private val serverCopies: ServerCopyWriter
 ) {
 
@@ -78,6 +80,18 @@ class PendingChangeUploader(
             // uploaded either: do not retry it forever.
             if (step is Step.Failed && step.error == RemoteError.MissingReference &&
                 change.meal?.recipeId in recipesThatFailed
+            ) {
+                step = Step.Failed(step.error, retryable = false)
+            }
+            report = report.with(step)
+            if (step is Step.Failed && step.error.stopsTheRun()) return report.copy(stoppedBy = step.error)
+        }
+
+        for (change in store.pendingFavorites()) {
+            var step = uploadFavorite(change)
+            // Same rule as for meals: the recipe was refused for good, so this cannot succeed.
+            if (step is Step.Failed && step.error == RemoteError.MissingReference &&
+                change.recipeId in recipesThatFailed
             ) {
                 step = Step.Failed(step.error, retryable = false)
             }
@@ -150,6 +164,32 @@ class PendingChangeUploader(
                     ConflictWinner.REMOTE ->
                         // false: edited again locally, or its recipe is not in Room yet (#25)
                         if (serverCopies.applyMeal(server, change.version)) Step.ServerWon else Step.ChangedDuringUpload
+                }
+            }
+        }
+
+    // ---------- Favorites (#59) ----------
+
+    private suspend fun uploadFavorite(change: PendingFavorite): Step =
+        when (val result = favorites.upsertFavorite(change.recipeId, change.isFavorite, change.version)) {
+            is RemoteResult.Failure -> Step.Failed(result.error)
+            is RemoteResult.Success -> when (result.value) {
+                UploadOutcome.SAVED, UploadOutcome.NOT_ON_SERVER ->
+                    if (store.markFavoriteSynced(change.recipeId, change.version)) Step.Uploaded else Step.ChangedDuringUpload
+                UploadOutcome.SERVER_IS_NEWER -> keepServerFavorite(change)
+            }
+        }
+
+    private suspend fun keepServerFavorite(change: PendingFavorite): Step =
+        when (val fetched = favorites.fetchFavorite(change.recipeId)) {
+            is RemoteResult.Failure -> Step.Failed(fetched.error)
+            is RemoteResult.Success -> {
+                val server = fetched.value
+                    ?: return Step.Failed(RemoteError.Unknown("Server favorite of recipe ${change.recipeId} not found"))
+                when (resolveConflict(localUpdatedAt = change.version, remoteUpdatedAt = server.updatedAt)) {
+                    ConflictWinner.LOCAL -> Step.Failed(RemoteError.Unknown("Favorite ${change.recipeId} changed on the server during upload"), retryable = true)
+                    ConflictWinner.REMOTE ->
+                        if (serverCopies.applyFavorite(server, change.version)) Step.ServerWon else Step.ChangedDuringUpload
                 }
             }
         }

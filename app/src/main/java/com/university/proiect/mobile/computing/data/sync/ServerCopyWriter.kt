@@ -4,6 +4,7 @@ import com.university.proiect.mobile.computing.data.local.dao.MealPlanDao
 import com.university.proiect.mobile.computing.data.local.dao.RecipeDao
 import com.university.proiect.mobile.computing.data.local.mapper.toEntity
 import com.university.proiect.mobile.computing.data.local.mapper.toIngredientEntities
+import com.university.proiect.mobile.computing.data.remote.RemoteFavorite
 import com.university.proiect.mobile.computing.data.remote.RemoteMeal
 import com.university.proiect.mobile.computing.data.remote.RemoteRecipe
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,6 +30,12 @@ interface ServerCopyWriter {
      * or the meal's recipe is not in Room yet.
      */
     suspend fun applyMeal(remote: RemoteMeal, expectedLocalVersion: Long): Boolean
+
+    /**
+     * Writes the server's favorite flag for [RemoteFavorite.recipeId] (#59).
+     * @return false if the favorite changed locally after [expectedLocalVersion] (it stays pending).
+     */
+    suspend fun applyFavorite(remote: RemoteFavorite, expectedLocalVersion: Long): Boolean
 }
 
 /** [ServerCopyWriter] backed by the Room DAOs. */
@@ -55,5 +62,15 @@ class RoomServerCopyWriter(
                 expectedLocalVersion = expectedLocalVersion,
                 serverCopy = remote.meal?.toEntity(updatedAt = remote.updatedAt)
             )
+        }
+
+    override suspend fun applyFavorite(remote: RemoteFavorite, expectedLocalVersion: Long): Boolean =
+        withContext(dispatcher) {
+            recipeDao.replaceFavoriteWithServerCopy(
+                id = remote.recipeId,
+                expectedLocalVersion = expectedLocalVersion,
+                isFavorite = remote.isFavorite,
+                serverVersion = remote.updatedAt
+            ) > 0
         }
 }

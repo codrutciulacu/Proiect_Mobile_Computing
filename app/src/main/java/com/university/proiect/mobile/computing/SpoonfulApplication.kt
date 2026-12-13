@@ -19,7 +19,9 @@ import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
 import dagger.hilt.android.HiltAndroidApp
 import com.university.proiect.mobile.computing.data.auth.RemoteRefresh
+import com.university.proiect.mobile.computing.data.remote.SupabaseFavoriteRemoteDataSource
 import com.university.proiect.mobile.computing.data.remote.SupabaseMealPlanRemoteDataSource
+import com.university.proiect.mobile.computing.data.sync.FavoritesRefresh
 import com.university.proiect.mobile.computing.data.sync.PendingChangeUploader
 import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
 import com.university.proiect.mobile.computing.data.sync.RoomServerCopyWriter
@@ -66,9 +68,21 @@ class SpoonfulApplication : Application() {
         )
     }
 
-    // TODO(#25, Stefania): replace with the real download from Supabase into Room.
-    // Used after sign-in (AccountDataSetup) and after every upload (SyncRunner, #27).
-    private val remoteRefresh = RemoteRefresh { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+    // TODO(#25, Stefania): replace with the real download of recipes and meal plan into Room.
+    private val recipesRefresh = RemoteRefresh { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+
+    /**
+     * Download from the server into Room. Used after sign-in (AccountDataSetup) and after every
+     * upload (SyncRunner, #27). Favorites (#59) come after the recipes, because a favorite is
+     * stored on its recipe row.
+     */
+    private val remoteRefresh = RemoteRefresh {
+        recipesRefresh.refreshFromRemote()
+        FavoritesRefresh.forRoom(
+            remote = SupabaseFavoriteRemoteDataSource(SupabaseProvider.client),
+            recipeDao = database.recipeDao()
+        ).refresh()
+    }
 
     /** One sync run (#27): upload the pending changes (#26), then [remoteRefresh]. Used by SyncWorker. */
     val syncRunner: SyncRunner by lazy {
@@ -83,6 +97,7 @@ class SpoonfulApplication : Application() {
                     store = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao()),
                     recipes = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
                     meals = SupabaseMealPlanRemoteDataSource(SupabaseProvider.client),
+                    favorites = SupabaseFavoriteRemoteDataSource(SupabaseProvider.client),
                     serverCopies = RoomServerCopyWriter(database.recipeDao(), database.mealPlanDao())
                 ).uploadAll()
             },

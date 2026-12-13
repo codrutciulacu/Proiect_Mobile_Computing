@@ -38,5 +38,14 @@ data class RecipeEntity(
     val pendingSync: Boolean = false,
     /** Soft delete: the row is hidden from the UI but kept until the deletion is synced. */
     @ColumnInfo(name = "is_deleted")
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+
+    // Favorite sync (#59). The favorite has its own version and pending flag, so marking a
+    // favorite does not re-upload the recipe, and editing the recipe does not upload the favorite.
+    /** Last local (or downloaded) change of [isFavorite], in epoch millis. */
+    @ColumnInfo(name = "favorite_updated_at", defaultValue = "0")
+    val favoriteUpdatedAt: Long = 0,
+    /** True while a favorite mark/unmark has not been uploaded to the `favorites` table yet. */
+    @ColumnInfo(name = "favorite_pending", defaultValue = "0")
+    val favoritePending: Boolean = false
 )

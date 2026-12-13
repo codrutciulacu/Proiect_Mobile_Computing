@@ -70,7 +70,7 @@ class PendingChangeStoreTest {
         val v1 = store.pendingRecipes().single().version
         recipes.saveRecipe(recipe("1", title = "Pasta 2"))
         val v2 = store.pendingRecipes().single().version
-        recipes.setFavorite("1", true)
+        recipes.saveRecipe(recipe("1", title = "Pasta 3"))
         val v3 = store.pendingRecipes().single().version
 
         assertTrue(v1 < v2 && v2 < v3)
@@ -169,5 +169,69 @@ class PendingChangeStoreTest {
         } finally {
             context.deleteDatabase(name)
         }
+    }
+
+    // ---------- Favorites (#59) ----------
+
+    @Test
+    fun favoriteIsPendingOnItsOwnWithoutTheRecipe() = runTest {
+        recipes.saveRecipe(recipe("1"))
+        store.markRecipeSynced("1", store.pendingRecipes().single().version)
+
+        recipes.setFavorite("1", true)
+
+        assertEquals(emptyList<PendingRecipe>(), store.pendingRecipes()) // recipe not re-uploaded
+        val favorite = store.pendingFavorites().single()
+        assertEquals("1", favorite.recipeId)
+        assertTrue(favorite.isFavorite)
+        assertEquals(1, store.observePendingCount().first())
+    }
+
+    @Test
+    fun everyTapGetsANewFavoriteVersionEvenInTheSameMillisecond() = runTest {
+        recipes.saveRecipe(recipe("1"))
+        recipes.setFavorite("1", true)
+        val v1 = store.pendingFavorites().single().version
+        recipes.setFavorite("1", false)
+        val v2 = store.pendingFavorites().single()
+
+        assertTrue(v1 < v2.version)
+        assertFalse(v2.isFavorite)
+    }
+
+    @Test
+    fun favoriteTappedDuringUploadStaysPending() = runTest {
+        recipes.saveRecipe(recipe("1"))
+        recipes.setFavorite("1", true)
+        val uploading = store.pendingFavorites().single()
+
+        recipes.setFavorite("1", false)
+
+        assertFalse(store.markFavoriteSynced(uploading.recipeId, uploading.version))
+        val latest = store.pendingFavorites().single()
+        assertTrue(store.markFavoriteSynced(latest.recipeId, latest.version))
+        assertEquals(emptyList<PendingFavorite>(), store.pendingFavorites())
+    }
+
+    @Test
+    fun editingTheRecipeKeepsThePendingFavorite() = runTest {
+        recipes.saveRecipe(recipe("1"))
+        recipes.setFavorite("1", true)
+
+        // The edit screen saves a copy loaded before the tap (isFavorite = false).
+        recipes.saveRecipe(recipe("1", title = "Edited"))
+
+        assertTrue(store.pendingFavorites().single().isFavorite)
+        assertTrue(recipes.observeRecipe("1").first()!!.isFavorite)
+    }
+
+    @Test
+    fun favoriteOfADeletedRecipeIsNotUploaded() = runTest {
+        recipes.saveRecipe(recipe("1"))
+        recipes.setFavorite("1", true)
+
+        recipes.deleteRecipe("1")
+
+        assertEquals(emptyList<PendingFavorite>(), store.pendingFavorites())
     }
 }

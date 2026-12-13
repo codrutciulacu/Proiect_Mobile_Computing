@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import com.university.proiect.mobile.computing.data.local.entity.FavoriteState
 import com.university.proiect.mobile.computing.data.local.entity.IngredientEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeWithIngredients
@@ -142,6 +143,10 @@ abstract class RecipeDao {
      * written without the data it belongs to.
      *
      * [RecipeEntity.updatedAt] is raised to previous + 1 if needed, so the version always grows.
+     *
+     * For a recipe that already exists, the favorite columns are kept as they are: the favorite
+     * changes only through [setFavorite], which also records it for sync (#59). Otherwise an
+     * edit made with an older copy of the recipe could silently undo a favorite.
      */
     @Transaction
     open suspend fun upsertWithIngredients(
@@ -150,7 +155,16 @@ abstract class RecipeDao {
     ) {
         val previous = getUpdatedAt(recipe.id)
         val version = if (previous == null) recipe.updatedAt else maxOf(recipe.updatedAt, previous + 1)
-        upsertRecipe(recipe.copy(updatedAt = version))
+        val favorite = getFavoriteState(recipe.id)
+        upsertRecipe(
+            if (favorite == null) recipe.copy(updatedAt = version)
+            else recipe.copy(
+                updatedAt = version,
+                isFavorite = favorite.isFavorite,
+                favoriteUpdatedAt = favorite.updatedAt,
+                favoritePending = favorite.pending
+            )
+        )
         deleteIngredientsFor(recipe.id)
         insertIngredients(ingredients.map { it.copy(id = 0, recipeId = recipe.id) })
     }
@@ -172,18 +186,21 @@ abstract class RecipeDao {
     }
 
     /**
-     * Marks or unmarks a recipe as favorite. Only touches the favorite flag, so it cannot
+     * Marks or unmarks a recipe as favorite. Only touches the favorite columns, so it cannot
      * overwrite a concurrent edit of the title or ingredients.
      *
-     * Marked pending so favorites can be synced later (#59).
+     * The favorite has its own pending flag and version (#59): the recipe itself is not marked
+     * pending, so it is not uploaded again, and its updated_at does not change, so a favorite
+     * cannot win last-write-wins over an edit of the recipe made on another phone.
+     * The version grows like updated_at: MAX(now, previous + 1).
      *
      * @return number of rows changed: 0 when the recipe does not exist or was deleted.
      */
     @Query(
         """
         UPDATE recipes
-        SET is_favorite = :isFavorite, pending_sync = 1,
-            updated_at = MAX(:updatedAt, updated_at + 1)
+        SET is_favorite = :isFavorite, favorite_pending = 1,
+            favorite_updated_at = MAX(:updatedAt, favorite_updated_at + 1)
         WHERE id = :id AND is_deleted = 0
         """
     )
@@ -206,8 +223,8 @@ abstract class RecipeDao {
 
     // ---------- Server copies (#26) ----------
 
-    @Query("SELECT is_favorite FROM recipes WHERE id = :id")
-    protected abstract suspend fun getIsFavorite(id: String): Boolean?
+    @Query("SELECT id, is_favorite, favorite_updated_at, favorite_pending FROM recipes WHERE id = :id")
+    protected abstract suspend fun getFavoriteState(id: String): FavoriteState?
 
     /**
      * Replaces a local recipe with the server copy, after a conflict the server won (#26).
@@ -218,7 +235,7 @@ abstract class RecipeDao {
      *
      * - [serverCopy] null means the recipe is deleted on the server: the local row is removed,
      *   like a synced deletion (its ingredients and planned meals go with it, CASCADE).
-     * - The local favorite flag is kept, because favorites are synced on their own (#59).
+     * - The local favorite columns are kept, because favorites are synced on their own (#59).
      * - The server version is stored as it is (not raised), and the row is no longer pending.
      *
      * Can be reused by the refresh from the server (#25).
@@ -235,10 +252,89 @@ abstract class RecipeDao {
             deleteById(id)
             return true
         }
-        val keepFavorite = getIsFavorite(id) ?: false
-        upsertRecipe(serverCopy.copy(id = id, isFavorite = keepFavorite, pendingSync = false, isDeleted = false))
+        val favorite = getFavoriteState(id)
+        upsertRecipe(
+            serverCopy.copy(
+                id = id,
+                isFavorite = favorite?.isFavorite ?: false,
+                favoriteUpdatedAt = favorite?.updatedAt ?: 0,
+                favoritePending = favorite?.pending ?: false,
+                pendingSync = false,
+                isDeleted = false
+            )
+        )
         deleteIngredientsFor(id)
         insertIngredients(serverIngredients.map { it.copy(id = 0, recipeId = id) })
         return true
     }
+
+    // ---------- Favorites sync (#59) ----------
+    //
+    // favorite_updated_at is the version of the favorite flag, like updated_at for the recipe.
+    // The same rule applies: after an upload, the pending flag is cleared only if the version
+    // did not change, so a tap made during the upload is sent by the next run.
+
+    /** Favorite marks/unmarks waiting for upload, oldest first. Deleted recipes are skipped. */
+    @Query(
+        """
+        SELECT id, is_favorite, favorite_updated_at, favorite_pending FROM recipes
+        WHERE favorite_pending = 1 AND is_deleted = 0
+        ORDER BY favorite_updated_at
+        """
+    )
+    abstract suspend fun getPendingFavorites(): List<FavoriteState>
+
+    @Query("SELECT COUNT(*) FROM recipes WHERE favorite_pending = 1 AND is_deleted = 0")
+    abstract fun observePendingFavoriteCount(): Flow<Int>
+
+    @Query(
+        """
+        UPDATE recipes SET favorite_pending = 0
+        WHERE id = :id AND favorite_updated_at = :version AND favorite_pending = 1
+        """
+    )
+    protected abstract suspend fun clearFavoritePending(id: String, version: Long): Int
+
+    /**
+     * Records that version [version] of the favorite reached the server.
+     * @return false when the favorite changed since that version (it stays pending) or is gone.
+     */
+    open suspend fun markFavoriteSynced(id: String, version: Long): Boolean =
+        clearFavoritePending(id, version) > 0
+
+    /**
+     * Writes the server's favorite flag after a conflict the server won (#59).
+     * Runs only if the local favorite still has [expectedLocalVersion] and is pending.
+     *
+     * @return the number of rows changed: 0 if the user tapped again in the meantime.
+     */
+    @Query(
+        """
+        UPDATE recipes
+        SET is_favorite = :isFavorite, favorite_updated_at = :serverVersion, favorite_pending = 0
+        WHERE id = :id AND favorite_updated_at = :expectedLocalVersion AND favorite_pending = 1
+        """
+    )
+    abstract suspend fun replaceFavoriteWithServerCopy(
+        id: String,
+        expectedLocalVersion: Long,
+        isFavorite: Boolean,
+        serverVersion: Long
+    ): Int
+
+    /**
+     * Writes a favorite downloaded from the server (#59), e.g. one marked on another phone.
+     * Skipped when the local favorite has a change that is not uploaded yet, or is already as
+     * new as the server's (last write wins).
+     *
+     * @return the number of rows changed: 0 if skipped or the recipe is not in Room.
+     */
+    @Query(
+        """
+        UPDATE recipes
+        SET is_favorite = :isFavorite, favorite_updated_at = :serverVersion
+        WHERE id = :id AND favorite_pending = 0 AND favorite_updated_at < :serverVersion
+        """
+    )
+    abstract suspend fun applyDownloadedFavorite(id: String, isFavorite: Boolean, serverVersion: Long): Int
 }
