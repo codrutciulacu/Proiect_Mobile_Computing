@@ -31,7 +31,7 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 fun MealPlannerScreenView(
     modifier: Modifier = Modifier,
     viewModel: MealPlannerViewModel = hiltViewModel(),
-    onRecipeClick: (Recipe) -> Unit = {}
+    onRecipeClick: (recipeId: String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -224,7 +224,7 @@ fun MealSlotCard(
     onAssignClick: () -> Unit,
     canAssign: Boolean = true,
     onRemoveClick: () -> Unit,
-    onRecipeClick: (Recipe) -> Unit = {},
+    onRecipeClick: (recipeId: String) -> Unit = {},
     onReplaceClick: () -> Unit = {},
     onMoveClick: () -> Unit = {},
 ) {
@@ -265,7 +265,7 @@ fun MealSlotCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onRecipeClick(mealPlan.recipe) }
+                        .clickable { onRecipeClick(mealPlan.recipe.id) }
                         .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
