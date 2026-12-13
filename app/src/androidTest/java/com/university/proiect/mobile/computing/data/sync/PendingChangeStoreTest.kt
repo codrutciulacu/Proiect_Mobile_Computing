@@ -142,10 +142,11 @@ class PendingChangeStoreTest {
     }
 
     @Test
-    fun starterRecipesAreNotPending() = runTest {
+    fun starterRecipesArePendingUntilTheFirstUpload() = runTest {
+        // Since #25 the starters get random ids and are uploaded once (PR #80).
         StarterRecipeSeeder(db.recipeDao()).seedIfEmpty()
 
-        assertEquals(0, store.pendingRecipes().size)
+        assertEquals(4, store.pendingRecipes().size)
     }
 
     @Test

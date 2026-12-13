@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 /**
  * Checks the database against the schema JSON files exported to `app/schemas/`, and that
@@ -145,6 +146,73 @@ class MigrationTest {
             assertTrue(!normal.favoritePending)
             assertEquals(0L, normal.favoriteUpdatedAt)
         }
+        db.close()
+    }
+
+    @Test
+    fun migrate4To5GivesUuidsToIngredientsAndStarterRecipes() {
+        val oldStarterId = "starter-lemon-garlic-pasta"
+        // A user on version 4: a starter recipe (fixed id, favorite, planned, with a cached
+        // review) and an own recipe, both already synced, with auto-increment ingredient ids.
+        helper.createDatabase(testDb, 4).apply {
+            listOf(oldStarterId to "Lemon Garlic Butter Pasta", "r1" to "Own soup").forEach { (id, title) ->
+                insert("recipes", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                    put("id", id); put("title", title); put("prep_time_minutes", 15)
+                    put("calories", 500); put("instructions", "Boil."); put("category", "Quick Dinner")
+                    put("rating", 4.5); put("is_favorite", if (id == oldStarterId) 1 else 0)
+                    put("updated_at", 10L); put("pending_sync", 0); put("is_deleted", 0)
+                    put("favorite_updated_at", if (id == oldStarterId) 10L else 0L)
+                    put("favorite_pending", if (id == oldStarterId) 1 else 0)
+                })
+            }
+            listOf(oldStarterId to "Spaghetti", oldStarterId to "Butter", "r1" to "Water").forEachIndexed { i, (recipeId, name) ->
+                insert("ingredients", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                    put("recipe_id", recipeId); put("position", i); put("name", name)
+                })
+            }
+            insert("planned_meals", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("id", "m1"); put("epoch_day", 20_794L); put("slot", "LUNCH"); put("recipe_id", oldStarterId)
+                put("updated_at", 10L); put("pending_sync", 0); put("is_deleted", 0)
+            })
+            insert("reviews", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("id", "rev1"); put("recipe_id", oldStarterId); put("author_id", "u2"); put("author_name", "Cook")
+                put("rating", 5); put("comment", "Nice"); put("created_at", 1L); put("updated_at", 1L); put("is_mine", 0)
+            })
+            close()
+        }
+
+        // Runs MIGRATION_4_5 and checks the result against 5.json.
+        helper.runMigrationsAndValidate(testDb, 5, true, Migrations.MIGRATION_4_5).close()
+
+        val db = openWithRoom()
+        runBlocking {
+            val recipes = db.recipeDao().observeAll().first()
+            assertEquals(2, recipes.size)
+            assertTrue(recipes.none { it.recipe.id.startsWith("starter-") })
+
+            // The starter has a new random id, is pending upload and kept its favorite and data.
+            val pasta = recipes.first { it.recipe.title == "Lemon Garlic Butter Pasta" }
+            val newId = pasta.recipe.id
+            UUID.fromString(newId)
+            assertTrue(pasta.recipe.pendingSync)
+            assertTrue(pasta.recipe.isFavorite && pasta.recipe.favoritePending)
+            assertEquals(listOf("Spaghetti", "Butter"), pasta.ingredients.sortedBy { it.position }.map { it.name })
+            // Its planned meal and cached review follow it.
+            assertEquals(newId, db.mealPlanDao().getById("m1")!!.recipeId)
+            assertEquals(listOf("rev1"), db.reviewDao().observeForRecipe(newId).first().map { it.id })
+
+            // An own recipe keeps its id and is not uploaded again.
+            val soup = db.recipeDao().getById("r1")!!
+            assertTrue(!soup.recipe.pendingSync)
+            assertEquals(listOf("Water"), soup.ingredients.map { it.name })
+
+            // Every ingredient has its own UUID.
+            val ingredientIds = recipes.flatMap { r -> r.ingredients.map { it.id } }
+            ingredientIds.forEach { UUID.fromString(it) }
+            assertEquals(3, ingredientIds.toSet().size)
+        }
+        // No row points to a recipe that does not exist.
+        db.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { assertEquals(0, it.count) }
         db.close()
     }
 }

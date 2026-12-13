@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import com.university.proiect.mobile.computing.data.seed.StarterTitles
+import com.university.proiect.mobile.computing.data.seed.starterId
 import com.university.proiect.mobile.computing.model.MealSlot
 import com.university.proiect.mobile.computing.model.ShoppingListItem
 import kotlinx.coroutines.flow.first
@@ -29,8 +31,8 @@ class ShoppingCheckTest {
 
     private val monday = 20_794L // 2026-12-07
     private val sunday = monday + 6
-    private val pasta = "starter-lemon-garlic-pasta"
-    private val toast = "starter-avocado-egg-toast"
+    private lateinit var pasta: String
+    private lateinit var toast: String
 
     @Before
     fun setUp() = runTest {
@@ -38,6 +40,8 @@ class ShoppingCheckTest {
         plan = OfflineFirstMealPlanRepository(db.mealPlanDao(), today = { 0L })
         shopping = OfflineFirstShoppingListRepository(db.shoppingListDao())
         StarterRecipeSeeder(db.recipeDao()).seedIfEmpty()
+        pasta = db.starterId(StarterTitles.PASTA)
+        toast = db.starterId(StarterTitles.TOAST)
     }
 
     @After
@@ -122,7 +126,7 @@ class ShoppingCheckTest {
             val before = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
             StarterRecipeSeeder(before.recipeDao()).seedIfEmpty()
             OfflineFirstMealPlanRepository(before.mealPlanDao(), today = { 0L })
-                .assignRecipe(monday, MealSlot.LUNCH, pasta)
+                .assignRecipe(monday, MealSlot.LUNCH, before.starterId(StarterTitles.PASTA))
             val beforeShopping = OfflineFirstShoppingListRepository(before.shoppingListDao())
             val spaghetti = beforeShopping.observeWeek(monday).first().first { it.name == "Spaghetti" }
             beforeShopping.setChecked(monday, sunday, spaghetti, true)

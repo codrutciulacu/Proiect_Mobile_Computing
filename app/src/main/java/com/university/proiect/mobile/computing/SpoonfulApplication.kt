@@ -22,6 +22,8 @@ import com.university.proiect.mobile.computing.data.remote.SupabaseFavoriteRemot
 import com.university.proiect.mobile.computing.data.remote.SupabaseMealPlanRemoteDataSource
 import com.university.proiect.mobile.computing.data.sync.FavoritesRefresh
 import com.university.proiect.mobile.computing.data.sync.PendingChangeUploader
+import com.university.proiect.mobile.computing.data.sync.RemoteDataRefresh
+import com.university.proiect.mobile.computing.data.sync.RoomDownloadedDataWriter
 import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
 import com.university.proiect.mobile.computing.data.sync.RoomServerCopyWriter
 import com.university.proiect.mobile.computing.data.sync.SyncRunner
@@ -66,8 +68,19 @@ class SpoonfulApplication : Application() {
         )
     }
 
-    // TODO(#25, Stefania): replace with the real download of recipes and meal plan into Room.
-    private val recipesRefresh = RemoteRefresh { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+    /**
+     * Download of the user's recipes and meal plan into Room (#25). Throws if a download fails,
+     * so the sync run asks for a retry. Built only when it runs, like the upload, so a missing
+     * Supabase config cannot crash the app.
+     */
+    private val recipesRefresh = RemoteRefresh {
+        val summary = RemoteDataRefresh(
+            recipes = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
+            meals = SupabaseMealPlanRemoteDataSource(SupabaseProvider.client),
+            writer = RoomDownloadedDataWriter(database)
+        ).refresh()
+        Log.i(TAG, "Refresh from Supabase: $summary")
+    }
 
     /**
      * Download from the server into Room. Used after sign-in (AccountDataSetup) and after every

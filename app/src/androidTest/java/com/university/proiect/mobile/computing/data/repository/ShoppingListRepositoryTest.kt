@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import com.university.proiect.mobile.computing.data.seed.StarterTitles
+import com.university.proiect.mobile.computing.data.seed.starterId
 import com.university.proiect.mobile.computing.model.MealSlot
 import com.university.proiect.mobile.computing.model.Quantity
 import com.university.proiect.mobile.computing.model.Recipe
@@ -29,8 +31,8 @@ class ShoppingListRepositoryTest {
     private lateinit var shopping: OfflineFirstShoppingListRepository
 
     private val monday = 20_794L // 2026-12-07
-    private val pasta = "starter-lemon-garlic-pasta"
-    private val stirFry = "starter-beef-stir-fry"
+    private lateinit var pasta: String
+    private lateinit var stirFry: String
 
     @Before
     fun setUp() = runTest {
@@ -40,6 +42,8 @@ class ShoppingListRepositoryTest {
         plan = OfflineFirstMealPlanRepository(db.mealPlanDao(), today = { 0L })
         shopping = OfflineFirstShoppingListRepository(db.shoppingListDao())
         StarterRecipeSeeder(db.recipeDao()).seedIfEmpty()
+        pasta = db.starterId(StarterTitles.PASTA)
+        stirFry = db.starterId(StarterTitles.STIR_FRY)
     }
 
     @After
