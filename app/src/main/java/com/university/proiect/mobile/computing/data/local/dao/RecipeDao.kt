@@ -203,4 +203,42 @@ abstract class RecipeDao {
     /** Hard delete: removes the row; ingredients and planned meals go with it (CASCADE). */
     @Query("DELETE FROM recipes WHERE id = :id")
     abstract suspend fun deleteById(id: String)
+
+    // ---------- Server copies (#26) ----------
+
+    @Query("SELECT is_favorite FROM recipes WHERE id = :id")
+    protected abstract suspend fun getIsFavorite(id: String): Boolean?
+
+    /**
+     * Replaces a local recipe with the server copy, after a conflict the server won (#26).
+     *
+     * Runs only if the local row still has [expectedLocalVersion], the version we tried to
+     * upload. If the user edited the recipe in the meantime, nothing changes and false is
+     * returned: the newer edit stays pending and the next sync run uploads it.
+     *
+     * - [serverCopy] null means the recipe is deleted on the server: the local row is removed,
+     *   like a synced deletion (its ingredients and planned meals go with it, CASCADE).
+     * - The local favorite flag is kept, because favorites are synced on their own (#59).
+     * - The server version is stored as it is (not raised), and the row is no longer pending.
+     *
+     * Can be reused by the refresh from the server (#25).
+     */
+    @Transaction
+    open suspend fun replaceWithServerCopy(
+        id: String,
+        expectedLocalVersion: Long,
+        serverCopy: RecipeEntity?,
+        serverIngredients: List<IngredientEntity>
+    ): Boolean {
+        if (getUpdatedAt(id) != expectedLocalVersion) return false
+        if (serverCopy == null) {
+            deleteById(id)
+            return true
+        }
+        val keepFavorite = getIsFavorite(id) ?: false
+        upsertRecipe(serverCopy.copy(id = id, isFavorite = keepFavorite, pendingSync = false, isDeleted = false))
+        deleteIngredientsFor(id)
+        insertIngredients(serverIngredients.map { it.copy(id = 0, recipeId = id) })
+        return true
+    }
 }
