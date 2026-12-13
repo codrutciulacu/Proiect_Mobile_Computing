@@ -14,6 +14,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
+import com.university.proiect.mobile.computing.ui.screens.home.HomeScreenView
 import com.university.proiect.mobile.computing.ui.screens.mealplanner.MealPlannerScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipedetails.RecipeDetailScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipeform.RecipeFormScreenView

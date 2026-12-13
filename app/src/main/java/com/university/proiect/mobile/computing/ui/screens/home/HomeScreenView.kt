@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.ui.screens
+package com.university.proiect.mobile.computing.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -13,9 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.university.proiect.mobile.computing.data.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
@@ -25,9 +28,10 @@ fun HomeScreenView(
     modifier: Modifier = Modifier,
     onRecipeClick: (Recipe) -> Unit = {},
     onScanClick: () -> Unit = {},
-    onSeeAllFavoritesClick: () -> Unit = {}
+    onSeeAllFavoritesClick: () -> Unit = {},
+    viewModel: HomeViewModel = hiltViewModel()
 ) {
-    var searchQuery by remember { mutableStateOf("") }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -36,17 +40,6 @@ fun HomeScreenView(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search delicious recipes or ingredients...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            shape = RoundedCornerShape(24.dp),
-            singleLine = true
-        )
-
         // Quick AI / Photo Recognition Banner
         Card(
             colors = CardDefaults.cardColors(
@@ -119,24 +112,14 @@ fun HomeScreenView(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TodaysMealCard(
-                mealType = "Breakfast",
-                recipe = RecipeRepository.todaysMeals["Breakfast"]!!,
-                icon = Icons.Default.FreeBreakfast,
-                onClick = { onRecipeClick(RecipeRepository.todaysMeals["Breakfast"]!!) }
-            )
-            TodaysMealCard(
-                mealType = "Lunch",
-                recipe = RecipeRepository.todaysMeals["Lunch"]!!,
-                icon = Icons.Default.LunchDining,
-                onClick = { onRecipeClick(RecipeRepository.todaysMeals["Lunch"]!!) }
-            )
-            TodaysMealCard(
-                mealType = "Dinner",
-                recipe = RecipeRepository.todaysMeals["Dinner"]!!,
-                icon = Icons.Default.DinnerDining,
-                onClick = { onRecipeClick(RecipeRepository.todaysMeals["Dinner"]!!) }
-            )
+            state.todayMeal.forEach {
+                TodaysMealCard(
+                    mealType = "Breakfast",
+                    recipe = it.recipe,
+                    icon = viewModel.getMealIcon(it.meal.slot),
+                    onClick = { onRecipeClick(it.recipe) }
+                )
+            }
         }
 
         // Favorite Go-To Recipes
@@ -172,7 +155,7 @@ fun HomeScreenView(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            RecipeRepository.sampleRecipes.filter { it.isFavorite }.forEach { recipe ->
+           state.favoriteRecipes.forEach { recipe ->
                 RecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe) })
             }
         }
@@ -183,7 +166,7 @@ fun HomeScreenView(
 fun TodaysMealCard(
     mealType: String,
     recipe: Recipe,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit = {}
 ) {
     Card(
