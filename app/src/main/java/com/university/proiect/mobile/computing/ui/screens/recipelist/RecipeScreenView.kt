@@ -26,7 +26,7 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 @Composable
 fun RecipeScreenView(
     modifier: Modifier = Modifier,
-    onRecipeClick: (Recipe) -> Unit = {},
+    onRecipeClick: (recipeId: String) -> Unit = {},
     viewModel: RecipeListViewModel = hiltViewModel()
 ) {
     val categories = listOf(ALL_CATEGORIES, "Quick Dinner", "High Protein", "Breakfast")
@@ -115,7 +115,7 @@ fun RecipeScreenView(
                 items(state.recipes) { recipe ->
                     RecipeCatalogCard(
                         recipe = recipe,
-                        onClick = { onRecipeClick(recipe) },
+                        onClick = { onRecipeClick(recipe.id) },
                         onFavoriteClick = { viewModel.toggleFavorite(recipe) }
                     )
                 }

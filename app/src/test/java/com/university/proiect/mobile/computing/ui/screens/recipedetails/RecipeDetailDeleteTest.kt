@@ -1,5 +1,7 @@
 package com.university.proiect.mobile.computing.ui.screens.recipedetails
 
+import androidx.lifecycle.SavedStateHandle
+import com.university.proiect.mobile.computing.ui.navigation.RECIPE_ID_ARG
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.commons.utils.FakeRecipeRepository
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +33,7 @@ class RecipeDetailDeleteTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = RecipeDetailViewModel("soup", repository)
+        viewModel = RecipeDetailViewModel(SavedStateHandle(mapOf(RECIPE_ID_ARG to "soup")), repository)
     }
 
     @After

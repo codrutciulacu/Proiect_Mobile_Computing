@@ -91,6 +91,8 @@ dependencies {
     implementation(libs.supabase.auth)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.androidx.compose.material.icons.extended)
+    // Screen navigation and back stack
+    implementation(libs.androidx.navigation.compose)
 
     implementation(libs.hilt.android)
     implementation("androidx.hilt:hilt-lifecycle-viewmodel-compose:1.4.0")
