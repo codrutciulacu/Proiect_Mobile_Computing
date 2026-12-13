@@ -3,8 +3,8 @@ package com.university.proiect.mobile.computing.ui.screens.mealplanner
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.model.MealSlot
 import com.university.proiect.mobile.computing.model.Recipe
-import com.university.proiect.mobile.computing.testing.FakeMealPlanRepository
-import com.university.proiect.mobile.computing.testing.FakeRecipeRepository
+import com.university.proiect.mobile.computing.commons.utils.FakeMealPlanRepository
+import com.university.proiect.mobile.computing.commons.utils.FakeRecipeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch

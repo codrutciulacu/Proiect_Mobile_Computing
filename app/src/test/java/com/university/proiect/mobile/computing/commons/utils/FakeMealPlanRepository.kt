@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.testing
+package com.university.proiect.mobile.computing.commons.utils
 
 import com.university.proiect.mobile.computing.data.repository.MealPlanRepository
 import com.university.proiect.mobile.computing.data.repository.MealPlanResult
