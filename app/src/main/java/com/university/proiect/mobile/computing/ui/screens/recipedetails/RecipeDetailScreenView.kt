@@ -75,7 +75,7 @@ fun RecipeDetailScreenView(
             TopAppBar(
                 title = {
                     Text(
-                        text = state.recipe?.title ?: "Lorem Ipsum",
+                        text = state.recipe?.title ?: "",
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         maxLines = 1
@@ -91,18 +91,19 @@ fun RecipeDetailScreenView(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            viewModel.onToggleFavorite()
-                        }
-                    ) {
-                        Icon(
-                            imageVector = if (state.recipe?.isFavorite ?: false) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    // No actions on a recipe that is not there (#15).
                     if (state.recipe != null) {
+                        IconButton(
+                            onClick = {
+                                viewModel.onToggleFavorite()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (state.recipe?.isFavorite ?: false) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         IconButton(onClick = { onEditClick(recipeId) }) {
                             Icon(
                                 Icons.Default.Edit,
@@ -132,6 +133,22 @@ fun RecipeDetailScreenView(
             )
         }
     ) { innerPadding ->
+        if (state.isLoading || state.isMissing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator()
+                } else {
+                    MissingRecipe(onBackClick = onBackClick)
+                }
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -197,7 +214,7 @@ fun RecipeDetailScreenView(
                     MetricChip(
                         icon = Icons.Default.Timer,
                         label = "${state.recipe?.prepTimeMinutes} min",
-                        subtitle = "Cook time"
+                        subtitle = "Prep time"
                     )
                     MetricChip(
                         icon = Icons.Default.LocalFireDepartment,
@@ -540,6 +557,33 @@ fun RecipeDetailScreenView(
                 }
             }
         )
+    }
+}
+
+/** Shown instead of the recipe when Room has no such recipe or it was deleted (#15). */
+@Composable
+private fun MissingRecipe(onBackClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            Icons.Default.SearchOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(48.dp)
+        )
+        Text(
+            text = "Recipe not found",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "This recipe was deleted or is no longer on this device.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(onClick = onBackClick) { Text("Back to recipes") }
     }
 }
 

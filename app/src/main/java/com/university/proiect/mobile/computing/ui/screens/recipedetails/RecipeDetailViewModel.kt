@@ -22,7 +22,13 @@ import kotlin.collections.plus
 data class RecipeDetailUiState(
     val isLoading: Boolean = true,
     val recipe: Recipe? = null,
-)
+) {
+    /**
+     * Room has no such recipe, or it was deleted (#15): the id came from an old screen, or the
+     * recipe was deleted here or on another device while it was open. The screen says so.
+     */
+    val isMissing: Boolean get() = !isLoading && recipe == null
+}
 
 @HiltViewModel(assistedFactory = RecipeDetailViewModel.Factory::class)
 class RecipeDetailViewModel @AssistedInject constructor(
