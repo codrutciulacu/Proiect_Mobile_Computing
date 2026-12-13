@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -47,6 +48,7 @@ fun MealPlannerScreenView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -122,6 +124,9 @@ fun MealPlannerScreenView(
                         onAssignClick = { viewModel.openPicker(slot) },
                         onRemoveClick = { entry?.let { viewModel.removeMeal(it.meal.id) } },
                         onRecipeClick = onRecipeClick,
+                        // Replace opens the same picker: assigning to a full slot replaces its recipe.
+                        onReplaceClick = { viewModel.openPicker(slot) },
+                        onMoveClick = { entry?.let(viewModel::openMove) },
                     )
                 }
             }
@@ -155,6 +160,61 @@ fun MealPlannerScreenView(
             },
         )
     }
+
+    // Move dialog (#19): choose a day and an empty slot for the meal
+    state.movingMeal?.let { entry ->
+        MoveMealDialog(
+            entry = entry,
+            state = state,
+            onMove = viewModel::moveTo,
+            onDismiss = viewModel::closeMove,
+        )
+    }
+}
+
+/**
+ * Lists today and the next six days with their three slots. Taken slots are shown with the
+ * word "taken" and cannot be chosen, so a move never replaces another meal.
+ */
+@Composable
+private fun MoveMealDialog(
+    entry: MealPlanEntry,
+    state: MealPlannerUiState,
+    onMove: (day: Long, slot: MealSlot) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move ${entry.recipe.title}") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(state.moveDays, key = { it }) { day ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (day == state.today) "Today, ${dayLabel(day)}" else dayLabel(day),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MealSlot.entries.forEach { slot ->
+                                val free = state.canMoveTo(day, slot)
+                                FilterChip(
+                                    selected = false,
+                                    enabled = free,
+                                    onClick = { onMove(day, slot) },
+                                    label = { Text(if (free) slot.label else "${slot.label} (taken)") },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -164,7 +224,9 @@ fun MealSlotCard(
     onAssignClick: () -> Unit,
     canAssign: Boolean = true,
     onRemoveClick: () -> Unit,
-    onRecipeClick: (Recipe) -> Unit = {}
+    onRecipeClick: (Recipe) -> Unit = {},
+    onReplaceClick: () -> Unit = {},
+    onMoveClick: () -> Unit = {},
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -238,6 +300,25 @@ fun MealSlotCard(
                                 color = MaterialTheme.colorScheme.outline
                             )
                         }
+                    }
+                }
+                // Replace and Move (#19). A past day cannot get a new recipe, but its meal can
+                // still be moved to today or later.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                ) {
+                    if (canAssign) {
+                        OutlinedButton(onClick = onReplaceClick) {
+                            Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Replace")
+                        }
+                    }
+                    OutlinedButton(onClick = onMoveClick) {
+                        Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Move")
                     }
                 }
             } else {

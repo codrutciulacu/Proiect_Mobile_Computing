@@ -1,7 +1,7 @@
 package com.university.proiect.mobile.computing.ui.screens.recipedetails
 
 import com.university.proiect.mobile.computing.model.Recipe
-import com.university.proiect.mobile.computing.testing.FakeRecipeRepository
+import com.university.proiect.mobile.computing.commons.utils.FakeRecipeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch

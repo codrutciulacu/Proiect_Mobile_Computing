@@ -38,9 +38,42 @@ List what your prototype does not have yet. For each gap, name the lab that will
 Add any gaps specific to your app that are not in the table above.
 - We just added the main app screens, without any screen logic or backend to support it. Only visual for now.
 
+## Update after Milestone 2
+
+In M2 I worked on the local data layer and on some of the screens that use it.
+
+**What I built**
+- the Room database, with migrations and a test for each version
+- the recipe and meal plan repositories, with search and filters, starter recipes on first launch and tracking of local changes for sync
+- the refresh that downloads the recipes and the meal plan from Supabase into Room
+- the shopping list generated from the meal plan, with items that can be checked off
+- the recipe form for creating and editing recipes, delete with confirmation, and the loading and "not found" states on the recipe detail
+- replace and move for planned meals
+
+**Where AI helped**
+- the entities, DAOs and migrations, which are a lot of repetitive code
+- tests with fake repositories, so I could test the logic of the screens without a phone
+- turning the prototype screens into screens that read from Room
+
+**Where I had to decide or correct it**
+- the refresh downloads everything every time. The version of a row comes from the phone clock, so a "changed since last time" filter could miss changes from a phone that was offline
+- a local change that was not uploaded yet is never overwritten by the refresh
+- the starter recipes had the same fixed ids on every phone, so the server refused them for a second user. We agreed as a team to give them random ids
+- in that migration I missed a case: a favorite that was already uploaded was not uploaded again for the new id. Cristina found it in the review, and my test did not catch it because it started from the wrong data
+- I left "servings" out of the recipe form, because it is not in our model or in the server schema
+- a meal can only be moved to an empty slot and never to a past day. These rules stay in the repository, not in the screen
+
+**What is left for M3**
+- Hilt for the classes that are still created by hand (#44)
+- more unit tests for the recipe and meal plan logic (#36)
+- the ingredient recognition from a photo (#30, #31)
+- testing the whole flow with Supabase on a phone
+
 ## One sentence
 
 In your own words: what is the difference between what AI gave you today and a production app, and why
 can AI not simply close that gap for you?
 
 > For now we only have visuals, the production app should have the whole implementation, plus we will need to adjust the user experience to fit our target users. It is a long way to go and, although AI is helping us code faster, we willneed to make decisions and see where the AI logic breaks.
+
+> In M2 the AI was fast at writing the code, but the hard part was the cases around it (a phone that was offline, two phones, old data after an update), and those I had to think of myself and check with tests.
