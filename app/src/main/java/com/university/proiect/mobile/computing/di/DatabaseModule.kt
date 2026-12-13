@@ -23,5 +23,6 @@ object DatabaseModule {
     @Provides fun provideRecipeDao(db: AppDatabase): RecipeDao = db.recipeDao()
 
     @Provides fun provideMealPlanDao(db: AppDatabase): MealPlanDao = db.mealPlanDao()
+
     @Provides fun provideShoppingListDao(db: AppDatabase): ShoppingListDao = db.shoppingListDao()
 }

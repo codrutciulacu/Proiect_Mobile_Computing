@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.ui.auth
+package com.university.proiect.mobile.computing.ui.screens.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

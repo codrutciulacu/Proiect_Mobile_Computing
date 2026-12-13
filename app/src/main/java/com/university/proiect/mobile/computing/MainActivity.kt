@@ -22,9 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.university.proiect.mobile.computing.data.auth.AuthState
 import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
-import com.university.proiect.mobile.computing.ui.auth.AuthViewModel
-import com.university.proiect.mobile.computing.ui.auth.LoadingScreen
-import com.university.proiect.mobile.computing.ui.auth.SignInScreen
+import com.university.proiect.mobile.computing.ui.screens.auth.AuthViewModel
+import com.university.proiect.mobile.computing.ui.screens.auth.LoadingScreen
+import com.university.proiect.mobile.computing.ui.screens.auth.SignInScreen
 import com.university.proiect.mobile.computing.ui.screens.SpoonfulApp
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 import dagger.hilt.android.AndroidEntryPoint

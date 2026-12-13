@@ -26,13 +26,13 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-/** The shopping list of the planned meals (#20), one week at a time, with check-off (#60). */
 @Composable
 fun ShoppingListScreenView(
     modifier: Modifier = Modifier,
     viewModel: ShoppingListViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
     ShoppingListContent(
         state = state,
         onPreviousWeek = viewModel::previousWeek,
@@ -43,7 +43,6 @@ fun ShoppingListScreenView(
     )
 }
 
-/** Stateless version of the screen, for previews and to keep the UI free of logic. */
 @Composable
 fun ShoppingListContent(
     state: ShoppingListUiState,

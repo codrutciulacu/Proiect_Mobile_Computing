@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.ui.auth
+package com.university.proiect.mobile.computing.ui.screens.auth
 
 import com.university.proiect.mobile.computing.data.auth.AuthError
 

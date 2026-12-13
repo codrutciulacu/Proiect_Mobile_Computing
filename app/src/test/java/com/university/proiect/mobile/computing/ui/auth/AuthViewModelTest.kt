@@ -5,6 +5,10 @@ import com.university.proiect.mobile.computing.data.auth.AuthRepository
 import com.university.proiect.mobile.computing.data.auth.AuthResult
 import com.university.proiect.mobile.computing.data.auth.AuthState
 import com.university.proiect.mobile.computing.data.auth.LocalUserData
+import com.university.proiect.mobile.computing.ui.screens.auth.AuthMode
+import com.university.proiect.mobile.computing.ui.screens.auth.AuthUiState
+import com.university.proiect.mobile.computing.ui.screens.auth.AuthViewModel
+import com.university.proiect.mobile.computing.ui.screens.auth.CHECK_EMAIL_MESSAGE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
