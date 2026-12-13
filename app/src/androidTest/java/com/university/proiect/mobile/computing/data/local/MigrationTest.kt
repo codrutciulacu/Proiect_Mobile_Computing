@@ -85,6 +85,30 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate2To3KeepsRecipesAndAddsAnEmptyReviewCache() {
+        // A user on version 2 with one recipe.
+        helper.createDatabase(testDb, 2).apply {
+            insert("recipes", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
+                put("id", "r1"); put("title", "Pasta"); put("prep_time_minutes", 15)
+                put("calories", 500); put("instructions", "Boil."); put("category", "Quick Dinner")
+                put("rating", 4.5); put("is_favorite", 0); put("updated_at", 10L)
+                put("pending_sync", 0); put("is_deleted", 0)
+            })
+            close()
+        }
+
+        // Runs MIGRATION_2_3 and checks the result against 3.json.
+        helper.runMigrationsAndValidate(testDb, 3, true, Migrations.MIGRATION_2_3).close()
+
+        val db = openWithRoom()
+        runBlocking {
+            assertEquals("Pasta", db.recipeDao().getById("r1")!!.recipe.title)
+            assertTrue(db.reviewDao().observeForRecipe("r1").first().isEmpty())
+        }
+        db.close()
+    }
+
+    @Test
     fun everyVersionUpToCurrentHasAMigration() {
         // Version 1 needs no migration; from version 2 on, each step must be in Migrations.ALL.
         val covered = Migrations.ALL.map { it.endVersion }.toSet()

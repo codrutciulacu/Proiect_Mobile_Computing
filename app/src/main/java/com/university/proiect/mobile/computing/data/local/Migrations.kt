@@ -21,6 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * Version history:
  * - 1: recipes, ingredients, planned_meals (with sync fields).
  * - 2: shopping_checks, the device-local check-off state of the shopping list (#60).
+ * - 3: reviews, the cached copy of the reviews read from Supabase (#62).
  */
 object Migrations {
 
@@ -42,6 +43,29 @@ object Migrations {
         }
     }
 
+    /** 2 -> 3: adds the reviews cache table (#62). Existing tables are not touched. */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `reviews` (
+                    `id` TEXT NOT NULL,
+                    `recipe_id` TEXT NOT NULL,
+                    `author_id` TEXT NOT NULL,
+                    `author_name` TEXT,
+                    `rating` INTEGER NOT NULL,
+                    `comment` TEXT NOT NULL,
+                    `created_at` INTEGER NOT NULL,
+                    `updated_at` INTEGER NOT NULL,
+                    `is_mine` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_reviews_recipe_id` ON `reviews` (`recipe_id`)")
+        }
+    }
+
     /** Every migration, oldest first. */
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
