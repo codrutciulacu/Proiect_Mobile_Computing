@@ -7,6 +7,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import com.university.proiect.mobile.computing.data.local.entity.PlannedMealEntity
 import com.university.proiect.mobile.computing.data.local.entity.PlannedMealWithRecipe
+import com.university.proiect.mobile.computing.data.local.entity.RowSyncState
 import com.university.proiect.mobile.computing.model.MealSlot
 import kotlinx.coroutines.flow.Flow
 
@@ -227,6 +228,49 @@ abstract class MealPlanDao {
         val other = getSlot(serverCopy.epochDay, serverCopy.slot)
         if (other != null && other.id != id) deleteById(other.id)
         upsertMeal(serverCopy.copy(id = id, pendingSync = false, isDeleted = false))
+        return true
+    }
+
+    // ---------- Refresh from the server (#25) ----------
+
+    @Query("SELECT updated_at, pending_sync FROM planned_meals WHERE id = :id")
+    protected abstract suspend fun getSyncState(id: String): RowSyncState?
+
+    /**
+     * Writes a planned meal downloaded from the server (#25). Same rules as
+     * RecipeDao.applyDownloadedRecipe: an unsynced local change is never overwritten, and a
+     * copy that is not newer than Room's is ignored.
+     *
+     * The meal is also skipped (false, nothing changes) when:
+     * - its recipe is not in Room (the next refresh brings both);
+     * - its slot holds another meal with a change not uploaded yet: the local plan wins until
+     *   the upload, and the conflict policy (#26) decides.
+     * Another, already synced meal in the same slot is removed: the server's plan is the truth
+     * for synced rows, and only one meal fits a slot.
+     *
+     * @param serverCopy null when the meal is deleted on the server.
+     * @return true if Room changed.
+     */
+    @Transaction
+    open suspend fun applyDownloadedMeal(
+        id: String,
+        serverVersion: Long,
+        serverCopy: PlannedMealEntity?
+    ): Boolean {
+        val local = getSyncState(id)
+        if (local != null && (local.pendingSync || local.updatedAt >= serverVersion)) return false
+        if (serverCopy == null) {
+            if (local == null) return false
+            deleteById(id)
+            return true
+        }
+        if (!recipeRowExists(serverCopy.recipeId)) return false
+        val other = getSlot(serverCopy.epochDay, serverCopy.slot)
+        if (other != null && other.id != id) {
+            if (other.pendingSync) return false
+            deleteById(other.id)
+        }
+        upsertMeal(serverCopy.copy(id = id, updatedAt = serverVersion, pendingSync = false, isDeleted = false))
         return true
     }
 }
