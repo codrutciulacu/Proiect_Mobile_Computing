@@ -23,7 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
 /**
- * Recipe form: a new recipe (#16) when [recipeId] is null, otherwise editing that recipe (#17).
+ * Recipe form: a new recipe (#16), or editing a recipe (#17) when the
+ * [RecipeForm][com.university.proiect.mobile.computing.ui.navigation.RecipeForm] route has a recipe id.
  * Calls [onSaved] once the recipe is saved in Room.
  */
 @Composable
@@ -31,11 +32,8 @@ fun RecipeFormScreenView(
     onBackClick: () -> Unit,
     onSaved: (recipeId: String) -> Unit,
     modifier: Modifier = Modifier,
-    recipeId: String? = null
+    viewModel: RecipeFormViewModel = hiltViewModel()
 ) {
-    val viewModel = hiltViewModel<RecipeFormViewModel, RecipeFormViewModel.Factory>(
-        key = recipeId ?: "new-recipe"
-    ) { factory -> factory.create(recipeId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.savedRecipeId) {

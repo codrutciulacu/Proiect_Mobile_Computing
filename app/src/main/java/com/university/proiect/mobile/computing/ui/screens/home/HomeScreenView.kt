@@ -26,7 +26,7 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 @Composable
 fun HomeScreenView(
     modifier: Modifier = Modifier,
-    onRecipeClick: (Recipe) -> Unit = {},
+    onRecipeClick: (recipeId: String) -> Unit = {},
     onScanClick: () -> Unit = {},
     onSeeAllFavoritesClick: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
@@ -117,7 +117,7 @@ fun HomeScreenView(
                     mealType = "Breakfast",
                     recipe = it.recipe,
                     icon = viewModel.getMealIcon(it.meal.slot),
-                    onClick = { onRecipeClick(it.recipe) }
+                    onClick = { onRecipeClick(it.recipe.id) }
                 )
             }
         }
@@ -156,7 +156,7 @@ fun HomeScreenView(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
            state.favoriteRecipes.forEach { recipe ->
-                RecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe) })
+                RecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe.id) })
             }
         }
     }

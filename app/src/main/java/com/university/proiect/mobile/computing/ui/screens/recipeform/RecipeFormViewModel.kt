@@ -5,10 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.university.proiect.mobile.computing.data.repository.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.stateInUi
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedFactory
-import dagger.assisted.AssistedInject
+import androidx.lifecycle.SavedStateHandle
+import com.university.proiect.mobile.computing.ui.navigation.RECIPE_ID_ARG
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -41,17 +41,22 @@ data class RecipeFormUiState(
 
 /**
  * Recipe form: creates a recipe (#16) when [recipeId] is null, otherwise edits that recipe (#17).
+ * The id comes from the [RecipeForm][com.university.proiect.mobile.computing.ui.navigation.RecipeForm]
+ * route through [SavedStateHandle].
  *
  * Title, prep time, calories, category, ingredient rows that can be added, edited and removed,
  * and the steps. Saving validates first ([RecipeFormRules]); a valid recipe is written to Room
  * through [RecipeRepository.saveRecipe], which marks it for sync. An edit keeps the recipe's id,
  * so every screen reading it from Room shows the change at once.
  */
-@HiltViewModel(assistedFactory = RecipeFormViewModel.Factory::class)
-class RecipeFormViewModel @AssistedInject constructor(
-    @Assisted private val recipeId: String?,
+@HiltViewModel
+class RecipeFormViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val repository: RecipeRepository
 ) : ViewModel() {
+
+    /** Null opens an empty form for a new recipe. */
+    private val recipeId: String? = savedStateHandle[RECIPE_ID_ARG]
 
     private val state = MutableStateFlow(RecipeFormUiState(isEditing = recipeId != null, isLoading = recipeId != null))
     private var nextRowId = 1L // row 0 is the empty row of a new form
@@ -112,11 +117,5 @@ class RecipeFormViewModel @AssistedInject constructor(
             repository.saveRecipe(RecipeFormRules.toRecipe(current.form, id, base = original))
             state.update { it.copy(isSaving = false, savedRecipeId = id) }
         }
-    }
-
-    @AssistedFactory
-    interface Factory {
-        /** [recipeId] null opens an empty form for a new recipe. */
-        fun create(recipeId: String?): RecipeFormViewModel
     }
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,8 +44,18 @@ class AuthViewModel(
     private val localUserData: LocalUserData
 ) : ViewModel() {
 
-    /** Signed in or not; MainActivity picks the screen from this. */
+    /**
+     * Signed in or not; MainActivity picks the screen from this.
+     *
+     * [AuthState.Loading] is shown only until the first answer. Supabase can report "initializing"
+     * again later, for example when the app comes back from the background. Passing that on would
+     * swap the app for the loading screen for a moment and throw away its back stack, so the
+     * last signed-in or signed-out state is kept until the next real answer.
+     */
     val authState: StateFlow<AuthState> = authRepository.authState
+        .scan<AuthState, AuthState>(AuthState.Loading) { previous, next ->
+            if (next is AuthState.Loading && previous !is AuthState.Loading) previous else next
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AuthState.Loading)
 
     private val _uiState = MutableStateFlow(AuthUiState())

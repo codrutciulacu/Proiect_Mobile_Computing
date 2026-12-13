@@ -181,4 +181,27 @@ class AuthViewModelTest {
         repository.authState.value = AuthState.SignedIn("user-1", "ana@example.com")
         assertEquals(AuthState.SignedIn("user-1", "ana@example.com"), viewModel.authState.value)
     }
+
+    @Test
+    fun authState_keepsSignedIn_whileTheSessionIsCheckedAgain() {
+        val signedIn = AuthState.SignedIn("user-1", "ana@example.com")
+        repository.authState.value = signedIn
+
+        // Supabase reports "initializing" again, e.g. when the app comes back from the background.
+        repository.authState.value = AuthState.Loading
+        assertEquals(signedIn, viewModel.authState.value)
+
+        repository.authState.value = AuthState.SignedOut
+        assertEquals(AuthState.SignedOut, viewModel.authState.value)
+    }
+
+    @Test
+    fun authState_isLoading_untilTheFirstAnswer() {
+        val repo = FakeAuthRepository().apply { authState.value = AuthState.Loading }
+        val vm = AuthViewModel(repo, localData)
+        assertEquals(AuthState.Loading, vm.authState.value)
+
+        repo.authState.value = AuthState.SignedOut
+        assertEquals(AuthState.SignedOut, vm.authState.value)
+    }
 }

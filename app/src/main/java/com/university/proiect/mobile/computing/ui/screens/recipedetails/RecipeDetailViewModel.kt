@@ -10,10 +10,10 @@ import com.university.proiect.mobile.computing.data.repository.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.model.Review
 import com.university.proiect.mobile.computing.ui.stateInUi
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedFactory
-import dagger.assisted.AssistedInject
+import androidx.lifecycle.SavedStateHandle
+import com.university.proiect.mobile.computing.ui.navigation.RECIPE_ID_ARG
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -30,11 +30,20 @@ data class RecipeDetailUiState(
     val isMissing: Boolean get() = !isLoading && recipe == null
 }
 
-@HiltViewModel(assistedFactory = RecipeDetailViewModel.Factory::class)
-class RecipeDetailViewModel @AssistedInject constructor(
-    @Assisted private val recipeId: String,
+/**
+ * The recipe to show comes from the [RecipeDetail][com.university.proiect.mobile.computing.ui.navigation.RecipeDetail]
+ * route: Navigation puts the route's arguments in [SavedStateHandle], so the id survives
+ * rotation and the app being killed in the background.
+ */
+@HiltViewModel
+class RecipeDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
     private val repository: RecipeRepository,
 ) : ViewModel() {
+
+    private val recipeId: String = checkNotNull(savedStateHandle[RECIPE_ID_ARG]) {
+        "RecipeDetailViewModel needs a recipe id"
+    }
 
     val uiState: StateFlow<RecipeDetailUiState> = repository.observeRecipe(recipeId)
         .map { RecipeDetailUiState(isLoading = false, recipe = it) }
@@ -87,10 +96,4 @@ class RecipeDetailViewModel @AssistedInject constructor(
         isDeleted = true
         viewModelScope.launch { repository.deleteRecipe(recipeId) }
     }
-
-    @AssistedFactory
-    interface Factory {
-        fun create(recipeId: String): RecipeDetailViewModel
-    }
-
 }

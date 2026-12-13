@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.university.proiect.mobile.computing.data.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.model.Review
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
@@ -31,15 +30,11 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecipeDetailScreenView(
-    recipeId: String,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
     onEditClick: (recipeId: String) -> Unit = {},
+    viewModel: RecipeDetailViewModel = hiltViewModel(),
 ) {
-
-    val viewModel = hiltViewModel<RecipeDetailViewModel, RecipeDetailViewModel.Factory>(
-        key = recipeId,
-    ) { factory -> factory.create(recipeId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     // After a confirmed delete (#17) the recipe is gone, so leave its screen.
@@ -104,7 +99,7 @@ fun RecipeDetailScreenView(
                                 tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { onEditClick(recipeId) }) {
+                        IconButton(onClick = { state.recipe?.let { onEditClick(it.id) } }) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = "Edit recipe",
@@ -667,6 +662,6 @@ private fun ReviewItemRow(review: Review) {
 @Composable
 fun RecipeDetailScreenPreview() {
     ProiectMobileComputingTheme {
-        RecipeDetailScreenView(recipeId = RecipeRepository.sampleRecipes[0].id)
+        RecipeDetailScreenView()
     }
 }

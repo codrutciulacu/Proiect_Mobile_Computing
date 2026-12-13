@@ -1,6 +1,6 @@
 package com.university.proiect.mobile.computing.ui.screens
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -9,19 +9,61 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
-import com.university.proiect.mobile.computing.model.Recipe
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.university.proiect.mobile.computing.ui.navigation.Favorites
+import com.university.proiect.mobile.computing.ui.navigation.Home
+import com.university.proiect.mobile.computing.ui.navigation.Planner
+import com.university.proiect.mobile.computing.ui.navigation.RecipeDetail
+import com.university.proiect.mobile.computing.ui.navigation.RecipeForm
+import com.university.proiect.mobile.computing.ui.navigation.Recipes
+import com.university.proiect.mobile.computing.ui.navigation.Shopping
 import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
 import com.university.proiect.mobile.computing.ui.screens.home.HomeScreenView
 import com.university.proiect.mobile.computing.ui.screens.mealplanner.MealPlannerScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipedetails.RecipeDetailScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipeform.RecipeFormScreenView
-import com.university.proiect.mobile.computing.ui.screens.shoppinglist.ShoppingListScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeScreenView
+import com.university.proiect.mobile.computing.ui.screens.shoppinglist.ShoppingListScreenView
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
+import kotlin.reflect.KClass
 
+/** One tab of the bottom bar: its route, its bar item and the title shown in the top bar. */
+private data class Tab(
+    val route: Any,
+    val label: String,
+    val icon: ImageVector,
+    val title: String
+)
+
+private val tabs = listOf(
+    Tab(Home, "Home", Icons.Default.Home, "Spoonful"),
+    Tab(Recipes, "Recipes", Icons.Default.RestaurantMenu, "Recipes Catalog"),
+    Tab(Planner, "Planner", Icons.Default.CalendarMonth, "Meal Planner"),
+    Tab(Favorites, "Favorites", Icons.Default.Favorite, "Go-To Favorites"),
+    Tab(Shopping, "Shopping", Icons.Default.ShoppingCart, "Shopping List")
+)
+
+/**
+ * The signed-in app: one NavHost for every screen (see ui/navigation/Routes.kt).
+ *
+ * The top bar, bottom bar and "Add recipe" button are shown only on the five tabs; the recipe
+ * detail and the recipe form use the whole screen. The NavController and its back stack live
+ * here, so signing out (MainActivity removes this composable) also clears the back stack.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpoonfulApp(
@@ -29,136 +71,118 @@ fun SpoonfulApp(
     accountEmail: String? = null,
     onSignOutClick: () -> Unit = {}
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedRecipeForDetail by remember { mutableStateOf<Recipe?>(null) }
-    var isCreatingRecipe by remember { mutableStateOf(false) }
-    var editingRecipeId by remember { mutableStateOf<String?>(null) }
+    val navController = rememberNavController()
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val currentTab = tabs.firstOrNull { currentEntry?.destination.isOn(it.route::class) }
 
-    if (isCreatingRecipe) {
-        // Create-recipe form (#16); a saved recipe goes to Room and the user is back on Recipes.
-        BackHandler { isCreatingRecipe = false }
-        RecipeFormScreenView(
-            modifier = modifier,
-            onBackClick = { isCreatingRecipe = false },
-            onSaved = {
-                isCreatingRecipe = false
-                selectedTab = 1
-            }
-        )
-    } else if (editingRecipeId != null) {
-        // Edit form (#17), opened from the recipe detail; closing it goes back to the detail,
-        // which reads the recipe from Room and so already shows the change.
-        BackHandler { editingRecipeId = null }
-        RecipeFormScreenView(
-            recipeId = editingRecipeId,
-            modifier = modifier,
-            onBackClick = { editingRecipeId = null },
-            onSaved = { editingRecipeId = null }
-        )
-    } else if (selectedRecipeForDetail != null) {
-        BackHandler {
-            selectedRecipeForDetail = null
-        }
-        RecipeDetailScreenView(
-            recipeId = selectedRecipeForDetail!!.id,
-            modifier = modifier,
-            onBackClick = { selectedRecipeForDetail = null },
-            onEditClick = { id -> editingRecipeId = id }
-        )
-    } else {
-        Scaffold(
-            modifier = modifier.fillMaxSize(),
-            topBar = {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        // Only the bars add padding; the full-screen recipe screens handle the system bars themselves.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            if (currentTab != null) {
                 TopAppBar(
-                    title = {
-                        val titleText = when (selectedTab) {
-                            0 -> "Spoonful"
-                            1 -> "Recipes Catalog"
-                            2 -> "Meal Planner"
-                            3 -> "Go-To Favorites"
-                            4 -> "Shopping List"
-                            else -> "Spoonful"
-                        }
-                        Text(text = titleText, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                    },
-                    actions = {
-                        ProfileMenu(accountEmail = accountEmail, onSignOutClick = onSignOutClick)
-                    },
+                    title = { Text(text = currentTab.title, fontWeight = FontWeight.Bold, fontSize = 22.sp) },
+                    actions = { ProfileMenu(accountEmail = accountEmail, onSignOutClick = onSignOutClick) },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
-            },
-            floatingActionButton = {
-                if (selectedTab == 1) {
-                    ExtendedFloatingActionButton(
-                        onClick = { isCreatingRecipe = true },
-                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                        text = { Text("Add recipe") }
-                    )
-                }
-            },
-            bottomBar = {
+            }
+        },
+        floatingActionButton = {
+            if (currentTab?.route == Recipes) {
+                ExtendedFloatingActionButton(
+                    onClick = { navController.navigate(RecipeForm()) },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Add recipe") }
+                )
+            }
+        },
+        bottomBar = {
+            if (currentTab != null) {
                 NavigationBar {
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                        label = { Text("Home") },
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 }
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.RestaurantMenu, contentDescription = "Recipes") },
-                        label = { Text("Recipes") },
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 }
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Planner") },
-                        label = { Text("Planner") },
-                        selected = selectedTab == 2,
-                        onClick = { selectedTab = 2 }
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Favorite, contentDescription = "Favorites") },
-                        label = { Text("Favorites") },
-                        selected = selectedTab == 3,
-                        onClick = { selectedTab = 3 }
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Shopping") },
-                        label = { Text("Shopping") },
-                        selected = selectedTab == 4,
-                        onClick = { selectedTab = 4 }
-                    )
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                            selected = tab == currentTab,
+                            onClick = { navController.navigateToTab(tab.route) }
+                        )
+                    }
                 }
             }
-        ) { innerPadding ->
-            val contentModifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-
-            when (selectedTab) {
-                0 -> HomeScreenView(
-                    modifier = contentModifier,
-                    onRecipeClick = { recipe -> selectedRecipeForDetail = recipe },
-                    onSeeAllFavoritesClick = { selectedTab = 3 }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Home,
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+        ) {
+            composable<Home> { entry ->
+                HomeScreenView(
+                    onRecipeClick = { id -> entry.ifResumed { navController.navigate(RecipeDetail(id)) } },
+                    onSeeAllFavoritesClick = { navController.navigateToTab(Favorites) }
                 )
-                1 -> RecipeScreenView(
-                    modifier = contentModifier,
-                    onRecipeClick = { recipe -> selectedRecipeForDetail = recipe }
+            }
+            composable<Recipes> { entry ->
+                RecipeScreenView(
+                    onRecipeClick = { id -> entry.ifResumed { navController.navigate(RecipeDetail(id)) } }
                 )
-                2 -> MealPlannerScreenView(
-                    modifier = contentModifier,
-                    onRecipeClick = { recipe -> selectedRecipeForDetail = recipe }
+            }
+            composable<Planner> { entry ->
+                MealPlannerScreenView(
+                    onRecipeClick = { id -> entry.ifResumed { navController.navigate(RecipeDetail(id)) } }
                 )
-                3 -> FavoritesScreenView(
-                    modifier = contentModifier,
-                    onRecipeClick = { recipe -> selectedRecipeForDetail = recipe }
+            }
+            composable<Favorites> { entry ->
+                FavoritesScreenView(
+                    onRecipeClick = { id -> entry.ifResumed { navController.navigate(RecipeDetail(id)) } }
                 )
-                4 -> ShoppingListScreenView(modifier = contentModifier)
+            }
+            composable<Shopping> {
+                ShoppingListScreenView()
+            }
+            composable<RecipeDetail> { entry ->
+                RecipeDetailScreenView(
+                    onBackClick = { entry.ifResumed { navController.popBackStack() } },
+                    onEditClick = { id -> entry.ifResumed { navController.navigate(RecipeForm(id)) } }
+                )
+            }
+            composable<RecipeForm> { entry ->
+                // A new recipe was opened from Recipes and an edit from its detail screen, so
+                // going back after saving shows the list or the updated detail.
+                RecipeFormScreenView(
+                    onBackClick = { entry.ifResumed { navController.popBackStack() } },
+                    onSaved = { entry.ifResumed { navController.popBackStack() } }
+                )
             }
         }
     }
+}
+
+/** True when this destination is the route [route] (or inside it). */
+private fun NavDestination?.isOn(route: KClass<*>): Boolean =
+    this?.hierarchy?.any { it.hasRoute(route) } == true
+
+/**
+ * Switches tab like a bottom bar should: one copy of each tab, Back from any tab goes to Home,
+ * and each tab keeps its state (scroll, search text) when you come back to it.
+ */
+private fun NavController.navigateToTab(route: Any) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/**
+ * Runs [action] only while this screen is the one on top. A double tap, or a tap during the
+ * transition to another screen, would otherwise open a screen twice or go back two screens.
+ */
+private inline fun NavBackStackEntry.ifResumed(action: () -> Unit) {
+    if (lifecycle.currentState == Lifecycle.State.RESUMED) action()
 }
 
 /** Profile icon in the top bar: shows who is signed in and the "Sign out" action (#78). */

@@ -24,7 +24,7 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 @Composable
 fun FavoritesScreenView(
     modifier: Modifier = Modifier,
-    onRecipeClick: (Recipe) -> Unit = {},
+    onRecipeClick: (recipeId: String) -> Unit = {},
     viewModel: FavoritesViewModel = hiltViewModel()
 ) {
     val favorites by viewModel.favoriteRecipes.collectAsStateWithLifecycle(emptyList())
@@ -103,7 +103,7 @@ fun FavoritesScreenView(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(favorites) { recipe ->
-                    FavoriteRecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe) })
+                    FavoriteRecipeCard(recipe = recipe, onClick = { onRecipeClick(recipe.id) })
                 }
             }
         }
