@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 /**
  * One ingredient line of a recipe.
@@ -27,8 +28,13 @@ import androidx.room.PrimaryKey
     indices = [Index("recipe_id"), Index("name")]
 )
 data class IngredientEntity(
-    @PrimaryKey(autoGenerate = true)
-    val id: Long = 0,
+    /**
+     * Random UUID made on the phone when the ingredient row is created (#25, agreed in #76),
+     * so ingredients from two phones never clash on the server. Was an auto-increment Long
+     * before database version 5.
+     */
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
     @ColumnInfo(name = "recipe_id")
     val recipeId: String,
     /** Keeps ingredients in the order the user entered them. */
