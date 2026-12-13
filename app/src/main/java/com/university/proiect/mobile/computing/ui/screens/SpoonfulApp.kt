@@ -16,6 +16,7 @@ import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.screens.mealplanner.MealPlannerScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipedetails.RecipeDetailScreenView
 import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
+import com.university.proiect.mobile.computing.ui.screens.shoppinglist.ShoppingListScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeScreenView
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
