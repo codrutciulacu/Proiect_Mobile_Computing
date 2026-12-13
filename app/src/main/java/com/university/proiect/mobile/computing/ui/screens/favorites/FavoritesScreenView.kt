@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.university.proiect.mobile.computing.data.RecipeRepository
@@ -26,7 +27,7 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 fun FavoritesScreenView(
     modifier: Modifier = Modifier,
     onRecipeClick: (Recipe) -> Unit = {},
-    viewModel: FavoritesViewModel = viewModel()
+    viewModel: FavoritesViewModel = hiltViewModel()
 ) {
     val favorites by viewModel.favoriteRecipes.collectAsStateWithLifecycle(emptyList())
 
