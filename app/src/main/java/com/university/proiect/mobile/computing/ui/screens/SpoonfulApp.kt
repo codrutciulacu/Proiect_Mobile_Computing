@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -13,12 +14,18 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.screens.mealplanner.MealPlannerScreenView
+import com.university.proiect.mobile.computing.ui.screens.recipedetails.RecipeDetailScreenView
+import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeScreenView
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SpoonfulApp(modifier: Modifier = Modifier) {
+fun SpoonfulApp(
+    modifier: Modifier = Modifier,
+    accountEmail: String? = null,
+    onSignOutClick: () -> Unit = {}
+) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedRecipeForDetail by remember { mutableStateOf<Recipe?>(null) }
 
@@ -27,7 +34,7 @@ fun SpoonfulApp(modifier: Modifier = Modifier) {
             selectedRecipeForDetail = null
         }
         RecipeDetailScreenView(
-            recipe = selectedRecipeForDetail!!,
+            recipeId = selectedRecipeForDetail!!.id,
             modifier = modifier,
             onBackClick = { selectedRecipeForDetail = null }
         )
@@ -48,13 +55,7 @@ fun SpoonfulApp(modifier: Modifier = Modifier) {
                         Text(text = titleText, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     },
                     actions = {
-                        IconButton(onClick = { /* Profile or settings */ }) {
-                            Icon(
-                                Icons.Default.AccountCircle,
-                                contentDescription = "Profile",
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
+                        ProfileMenu(accountEmail = accountEmail, onSignOutClick = onSignOutClick)
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -121,6 +122,34 @@ fun SpoonfulApp(modifier: Modifier = Modifier) {
                 4 -> ShoppingListScreenView(modifier = contentModifier)
             }
         }
+    }
+}
+
+/** Profile icon in the top bar: shows who is signed in and the "Sign out" action (#78). */
+@Composable
+private fun ProfileMenu(accountEmail: String?, onSignOutClick: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    IconButton(onClick = { expanded = true }) {
+        Icon(
+            Icons.Default.AccountCircle,
+            contentDescription = "Profile",
+            tint = MaterialTheme.colorScheme.secondary
+        )
+    }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenuItem(
+            text = { Text(accountEmail ?: "Signed in") },
+            onClick = {},
+            enabled = false
+        )
+        DropdownMenuItem(
+            text = { Text("Sign out") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null) },
+            onClick = {
+                expanded = false
+                onSignOutClick()
+            }
+        )
     }
 }
 
