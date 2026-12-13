@@ -2,18 +2,43 @@ package com.university.proiect.mobile.computing
 
 import android.app.Application
 import android.util.Log
+import com.university.proiect.mobile.computing.data.auth.AccountDataSetup
+import com.university.proiect.mobile.computing.data.auth.AuthRepository
+import com.university.proiect.mobile.computing.data.auth.AuthState
+import com.university.proiect.mobile.computing.data.auth.LocalUserData
+import com.university.proiect.mobile.computing.data.auth.RoomLocalUserData
+import com.university.proiect.mobile.computing.data.auth.SharedPrefsLastUserStore
+import com.university.proiect.mobile.computing.data.auth.SupabaseAuthRepository
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
+import com.university.proiect.mobile.computing.data.remote.SupabaseRecipeRemoteDataSource
+import com.university.proiect.mobile.computing.data.remote.SupabaseReviewRemoteDataSource
+import com.university.proiect.mobile.computing.data.repository.OfflineFirstReviewRepository
+import com.university.proiect.mobile.computing.data.repository.ReviewRepository
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import dagger.hilt.android.HiltAndroidApp
+import com.university.proiect.mobile.computing.data.auth.RemoteRefresh
+import com.university.proiect.mobile.computing.data.remote.SupabaseFavoriteRemoteDataSource
+import com.university.proiect.mobile.computing.data.remote.SupabaseMealPlanRemoteDataSource
+import com.university.proiect.mobile.computing.data.sync.FavoritesRefresh
+import com.university.proiect.mobile.computing.data.sync.PendingChangeUploader
+import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
+import com.university.proiect.mobile.computing.data.sync.RoomServerCopyWriter
+import com.university.proiect.mobile.computing.data.sync.SyncRunner
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /**
  * App-wide setup that must run once per process, before any screen needs data.
  */
+@HiltAndroidApp
 class SpoonfulApplication : Application() {
 
     /** Lives as long as the process; for work that must not be cancelled with a screen. */
@@ -21,16 +46,96 @@ class SpoonfulApplication : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
 
+    /**
+     * Objects are built here by hand until Hilt is added (#67); each class gets what it needs
+     * through its constructor, so Hilt only has to take over this list.
+     * Needs Supabase settings in local.properties (see SupabaseProvider.isConfigured).
+     */
+    val authRepository: AuthRepository by lazy { SupabaseAuthRepository(SupabaseProvider.client.auth) }
+
+    val localUserData: LocalUserData by lazy {
+        RoomLocalUserData(
+            database = database,
+            pendingChangeStore = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao())
+        )
+    }
+
+    /** Reviews (#62): cached in Room, refreshed from Supabase. For the recipe screen (#64). */
+    val reviewRepository: ReviewRepository by lazy {
+        OfflineFirstReviewRepository(
+            reviewDao = database.reviewDao(),
+            remote = SupabaseReviewRemoteDataSource(SupabaseProvider.client)
+        )
+    }
+
+    // TODO(#25, Stefania): replace with the real download of recipes and meal plan into Room.
+    private val recipesRefresh = RemoteRefresh { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+
+    /**
+     * Download from the server into Room. Used after sign-in (AccountDataSetup) and after every
+     * upload (SyncRunner, #27). Favorites (#59) come after the recipes, because a favorite is
+     * stored on its recipe row.
+     */
+    private val remoteRefresh = RemoteRefresh {
+        recipesRefresh.refreshFromRemote()
+        FavoritesRefresh.forRoom(
+            remote = SupabaseFavoriteRemoteDataSource(SupabaseProvider.client),
+            recipeDao = database.recipeDao()
+        ).refresh()
+    }
+
+    /** One sync run (#27): upload the pending changes (#26), then [remoteRefresh]. Used by SyncWorker. */
+    val syncRunner: SyncRunner by lazy {
+        SyncRunner(
+            isSignedIn = {
+                SupabaseProvider.isConfigured &&
+                    authRepository.authState.first { it !is AuthState.Loading } is AuthState.SignedIn
+            },
+            // Built only when a run needs it, so a missing Supabase config cannot crash the app.
+            upload = {
+                PendingChangeUploader(
+                    store = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao()),
+                    recipes = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
+                    meals = SupabaseMealPlanRemoteDataSource(SupabaseProvider.client),
+                    favorites = SupabaseFavoriteRemoteDataSource(SupabaseProvider.client),
+                    serverCopies = RoomServerCopyWriter(database.recipeDao(), database.mealPlanDao())
+                ).uploadAll()
+            },
+            refresh = remoteRefresh
+        )
+    }
+
+    val accountDataSetup: AccountDataSetup by lazy {
+        AccountDataSetup(
+            lastUser = SharedPrefsLastUserStore(this),
+            clearLocalData = { localUserData.clear() },
+            hasLocalRecipes = { database.recipeDao().count() > 0 },
+            recipeRemote = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
+            seedStarterRecipes = { StarterRecipeSeeder(database.recipeDao()).seedIfEmpty() },
+            remoteRefresh = remoteRefresh
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
-        applicationScope.launch {
-            try {
-                val seeded = StarterRecipeSeeder(database.recipeDao()).seedIfEmpty()
-                if (seeded) Log.i(TAG, "Inserted starter recipes")
-            } catch (e: Exception) {
-                // Seeding is a convenience; the app still works with an empty database.
-                Log.e(TAG, "Seeding starter recipes failed", e)
+        if (SupabaseProvider.isConfigured) {
+            // After each sign-in (and at every start of a signed-in app): starter recipes for a
+            // new account, or the user's data on a new phone (#78). Was a plain seed before.
+            applicationScope.launch {
+                authRepository.authState
+                    .distinctUntilChanged()
+                    .filterIsInstance<AuthState.SignedIn>()
+                    .collect { signedIn ->
+                        try {
+                            Log.i(TAG, "Account data setup: ${accountDataSetup.run(signedIn.userId)}")
+                        } catch (e: Exception) {
+                            // A convenience; the app still works with an empty database.
+                            Log.e(TAG, "Account data setup failed", e)
+                        }
+                    }
             }
+        }
+        applicationScope.launch {
             try {
                 // Shopping-list checks of periods that ended more than a month ago are not
                 // needed any more; drop them so the table does not grow forever.
@@ -45,7 +150,7 @@ class SpoonfulApplication : Application() {
             applicationScope.launch {
                 SupabaseProvider.checkConnection()
                     .onSuccess { Log.i(TAG, "Supabase reachable, user id $it") }
-                    .onFailure { Log.w(TAG, "Supabase not reachable", it) }
+                    .onFailure { Log.w(TAG, "Supabase check failed", it) }
             }
         }
     }

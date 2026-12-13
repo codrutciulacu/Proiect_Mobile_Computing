@@ -37,13 +37,26 @@ class RoomPendingChangeStore(
         }
     }
 
+    override suspend fun pendingFavorites(): List<PendingFavorite> = withContext(dispatcher) {
+        recipeDao.getPendingFavorites().map {
+            PendingFavorite(recipeId = it.recipeId, isFavorite = it.isFavorite, version = it.updatedAt)
+        }
+    }
+
     override suspend fun markRecipeSynced(id: String, version: Long): Boolean =
         withContext(dispatcher) { recipeDao.markSynced(id, version) }
 
     override suspend fun markMealSynced(id: String, version: Long): Boolean =
         withContext(dispatcher) { mealPlanDao.markSynced(id, version) }
 
+    override suspend fun markFavoriteSynced(recipeId: String, version: Long): Boolean =
+        withContext(dispatcher) { recipeDao.markFavoriteSynced(recipeId, version) }
+
     override fun observePendingCount(): Flow<Int> =
-        combine(recipeDao.observePendingCount(), mealPlanDao.observePendingCount()) { r, m -> r + m }
+        combine(
+            recipeDao.observePendingCount(),
+            mealPlanDao.observePendingCount(),
+            recipeDao.observePendingFavoriteCount()
+        ) { recipes, meals, favorites -> recipes + meals + favorites }
             .distinctUntilChanged()
 }

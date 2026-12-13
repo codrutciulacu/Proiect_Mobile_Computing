@@ -1,5 +1,5 @@
--- Automatic checks for the schema and the access rules (#50, #51).
--- Run it after all migrations (0001, 0002, 0003).
+-- Automatic checks for the schema and the access rules (#50, #51, #63).
+-- Run it after all migrations (0001, 0002, 0003, 0004).
 --
 -- How to run: Supabase dashboard -> SQL Editor -> New query -> paste this whole file -> Run.
 -- The result is a table with one row per check (PASS or FAIL).
@@ -148,7 +148,8 @@ begin
     results := results || 'PASS|B cannot move a favorite onto a private recipe'::text;
   end;
 
-  insert into public.profiles (display_name) values ('Tester B');
+  -- the profile already exists: 0004 creates one for every new account
+  update public.profiles set display_name = 'Tester B' where id = b;
 
   ---------------------------------------------------------------- user A again
   perform set_config('request.jwt.claim.sub', a::text, true);
@@ -170,6 +171,102 @@ begin
   select count(*) into cnt from public.recipes where owner_id = a and id = 'test-public' and is_deleted;
   results := results || (case when cnt = 1 then 'PASS' else 'FAIL' end || '|B sees that A deleted the public recipe');
 
+  ---------------------------------------------------------------- reviews (#63)
+  select display_name into t from public.profiles where id = a;
+  results := results || (case when t = 'Cook aaaaaa' then 'PASS' else 'FAIL' end || '|a new account gets a profile with a generated name');
+
+  perform set_config('request.jwt.claim.sub', a::text, true);
+  insert into public.recipes (id, title, prep_time_minutes, calories, instructions, category, updated_at, is_public)
+  values ('test-rev-public', 'Reviewed', 10, 100, 'step', 'Test', 100, true);
+
+  begin
+    insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-a', 'test-rev-public', 5, 'Mine is great');
+    results := results || 'FAIL|A cannot review own recipe'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|A cannot review own recipe'::text;
+  end;
+
+  perform set_config('request.jwt.claim.sub', b::text, true);
+  insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-b', 'test-rev-public', 4, 'Nice');
+  select author_id = b and created_at > 0 and updated_at = created_at into ok from public.reviews where id = 'test-rev-b';
+  results := results || (case when ok then 'PASS' else 'FAIL' end || '|B reviews a public recipe of A (author and dates set by the server)');
+
+  begin
+    insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-b2', 'test-rev-public', 1, 'Again');
+    results := results || 'FAIL|one review per user per recipe'::text;
+  exception when unique_violation then
+    results := results || 'PASS|one review per user per recipe'::text;
+  end;
+
+  begin
+    insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-b3', 'test-private', 5, 'Secret');
+    results := results || 'FAIL|B cannot review a private recipe of A'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot review a private recipe of A'::text;
+  end;
+
+  begin
+    insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-b4', 'test-public', 5, 'Gone');
+    results := results || 'FAIL|B cannot review a deleted recipe'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot review a deleted recipe'::text;
+  end;
+
+  begin
+    insert into public.reviews (id, recipe_id, author_id, rating, comment) values ('test-rev-b5', 'test-rev-public', a, 5, 'Fake');
+    results := results || 'FAIL|B cannot write a review in the name of A'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot write a review in the name of A'::text;
+  end;
+
+  begin
+    update public.reviews set created_at = 1 where id = 'test-rev-b';
+    results := results || 'FAIL|B cannot change the date of a review'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot change the date of a review'::text;
+  end;
+
+  begin
+    update public.reviews set rating = 6 where id = 'test-rev-b';
+    results := results || 'FAIL|a rating must be between 1 and 5'::text;
+  exception when check_violation then
+    results := results || 'PASS|a rating must be between 1 and 5'::text;
+  end;
+
+  perform pg_sleep(0.01);   -- so the edit gets a later updated_at
+  update public.reviews set rating = 5, comment = 'Even better' where id = 'test-rev-b';
+  select rating = 5 and comment = 'Even better' and updated_at > created_at into ok from public.reviews where id = 'test-rev-b';
+  results := results || (case when ok then 'PASS' else 'FAIL' end || '|B edits own review (marked as edited)');
+
+  perform set_config('request.jwt.claim.sub', a::text, true);
+  select count(*) into cnt from public.reviews r join public.profiles p on p.id = r.author_id
+  where r.recipe_id = 'test-rev-public' and p.display_name = 'Tester B';
+  results := results || (case when cnt = 1 then 'PASS' else 'FAIL' end || '|A reads the reviews of own public recipe with the author name');
+
+  update public.reviews set comment = 'hacked' where id = 'test-rev-b';
+  delete from public.reviews where id = 'test-rev-b';
+  select count(*) into cnt from public.reviews where id = 'test-rev-b' and comment = 'Even better';
+  results := results || (case when cnt = 1 then 'PASS' else 'FAIL' end || '|A cannot edit or delete the review of B');
+
+  update public.recipes set is_public = false, updated_at = 500 where id = 'test-rev-public';
+  perform set_config('request.jwt.claim.sub', b::text, true);
+  begin
+    update public.reviews set rating = 1 where id = 'test-rev-b';
+    results := results || 'FAIL|B cannot edit a review once the recipe is private'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|B cannot edit a review once the recipe is private'::text;
+  end;
+
+  delete from public.reviews where id = 'test-rev-b';
+  select count(*) into cnt from public.reviews where id = 'test-rev-b';
+  results := results || (case when cnt = 0 then 'PASS' else 'FAIL' end || '|B deletes own review (even on a private recipe)');
+
+  perform set_config('request.jwt.claim.sub', a::text, true);
+  update public.recipes set is_public = true, updated_at = 600 where id = 'test-rev-public';
+  perform set_config('request.jwt.claim.sub', b::text, true);
+  insert into public.reviews (id, recipe_id, rating, comment) values ('test-rev-b6', 'test-rev-public', 3, 'Second try');
+  results := results || 'PASS|after deleting, B can review the recipe again'::text;
+
   ---------------------------------------------------------------- no session
   reset role;
   set local role anon;
@@ -178,6 +275,12 @@ begin
     results := results || 'FAIL|without a session (anon) the tables are closed'::text;
   exception when insufficient_privilege then
     results := results || 'PASS|without a session (anon) the tables are closed'::text;
+  end;
+  begin
+    perform 1 from public.reviews limit 1;
+    results := results || 'FAIL|without a session (anon) reviews are closed'::text;
+  exception when insufficient_privilege then
+    results := results || 'PASS|without a session (anon) reviews are closed'::text;
   end;
 
   ---------------------------------------------------------------- clean up and report
