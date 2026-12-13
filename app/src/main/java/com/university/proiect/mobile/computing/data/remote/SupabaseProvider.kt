@@ -34,16 +34,17 @@ object SupabaseProvider {
     }
 
     /**
-     * Makes one real request: signs in anonymously if there is no session yet and returns the
-     * user id. Needs "Allow anonymous sign-ins" enabled in the Supabase dashboard.
+     * Debug check (#49): reads the saved session and returns the signed-in user's id.
+     * Fails when nobody is signed in. Signing in happens on the sign-in screen (#78);
+     * anonymous sign-in is turned off in the Supabase dashboard.
      */
     suspend fun checkConnection(): Result<String> {
         if (!isConfigured) return Result.failure(IllegalStateException("Supabase is not configured"))
         return try {
             val auth = client.auth
             auth.awaitInitialization()
-            if (auth.currentUserOrNull() == null) auth.signInAnonymously()
-            Result.success(auth.currentUserOrNull()?.id ?: error("No user after sign-in"))
+            val userId = auth.currentUserOrNull()?.id ?: error("Nobody is signed in yet")
+            Result.success(userId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

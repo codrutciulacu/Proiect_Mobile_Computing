@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+    alias(libs.plugins.kotlin.serialization)
     id("com.google.dagger.hilt.android")
 }
 
@@ -37,6 +38,13 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${configValue("SUPABASE_URL")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${configValue("SUPABASE_ANON_KEY")}\"")
+
+        // Test user for the Supabase instrumented tests (#22, #23). Passed only to the test
+        // runner, never compiled into the app. Without it the tests are skipped.
+        configValue("SUPABASE_TEST_EMAIL").takeIf { it.isNotBlank() }
+            ?.let { testInstrumentationRunnerArguments["supabaseTestEmail"] = it }
+        configValue("SUPABASE_TEST_PASSWORD").takeIf { it.isNotBlank() }
+            ?.let { testInstrumentationRunnerArguments["supabaseTestPassword"] = it }
     }
 
     buildTypes {
@@ -74,6 +82,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    // Background sync worker (#27)
+    implementation(libs.androidx.work.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.supabase.bom))
