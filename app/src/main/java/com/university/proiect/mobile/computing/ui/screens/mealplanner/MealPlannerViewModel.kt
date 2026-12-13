@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -38,9 +40,19 @@ data class MealPlannerUiState(
     val pickerSlot: MealSlot? = null,
     /** Recipes the user can choose from in the picker. */
     val recipes: List<Recipe> = emptyList(),
+    /** The meal the "Move" dialog is open for (#19), or null when it is closed. */
+    val movingMeal: MealPlanEntry? = null,
+    /** Days a meal can be moved to: today and the next six days. */
+    val moveDays: List<Long> = emptyList(),
+    /** Slots that already have a meal on [moveDays]; a meal can only move to an empty slot. */
+    val occupiedSlots: Map<Long, Set<MealSlot>> = emptyMap(),
 ) {
     val selectedDayMeals: Map<MealSlot, MealPlanEntry>
         get() = days[selectedDay].orEmpty()
+
+    /** True when the meal being moved can go to [slot] on [day]: not in the past, and empty. */
+    fun canMoveTo(day: Long, slot: MealSlot): Boolean =
+        day >= today && slot !in occupiedSlots[day].orEmpty()
 
     /** False for days before today: the repository refuses to plan them. */
     val canPlanSelectedDay: Boolean
@@ -57,6 +69,9 @@ class MealPlannerViewModel @Inject constructor(
     companion object {
         private const val MILLIS_PER_DAY = 86_400_000L
 
+        /** How many days, from today, the Move dialog offers (#19). */
+        const val MOVE_DAYS = 7L
+
         fun dayLabel(day: Long, locale: Locale = Locale.getDefault()): String =
             SimpleDateFormat("EEE d", locale)
                 .apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -67,6 +82,23 @@ class MealPlannerViewModel @Inject constructor(
     private val selectedDay = MutableStateFlow(today())
     private val message = MutableStateFlow<String?>(null)
     private val pickerSlot = MutableStateFlow<MealSlot?>(null)
+    private val movingMeal = MutableStateFlow<MealPlanEntry?>(null)
+
+    /**
+     * While the Move dialog is open: which slots are taken from today on, for [MOVE_DAYS] days.
+     * Read from Room, so it is right also for days outside the week on screen.
+     */
+    private val occupiedSlots: Flow<Map<Long, Set<MealSlot>>> =
+        movingMeal.flatMapLatest { meal ->
+            if (meal == null) {
+                flowOf(emptyMap())
+            } else {
+                val today = today()
+                repository.observeRange(today, today + MOVE_DAYS - 1).map { meals ->
+                    meals.groupBy({ it.meal.epochDay }, { it.meal.slot }).mapValues { it.value.toSet() }
+                }
+            }
+        }
 
     /** Re-subscribes to Room whenever the week changes. */
     private val weekMeals: Flow<List<MealPlanEntry>> =
@@ -89,6 +121,13 @@ class MealPlannerViewModel @Inject constructor(
             // combine takes at most 5 flows, so the picker inputs are added in a second step
             .combine(pickerSlot) { state, slot -> state.copy(pickerSlot = slot) }
             .combine(recipeRepository.observeRecipes()) { state, recipes -> state.copy(recipes = recipes) }
+            .combine(movingMeal) { state, meal ->
+                state.copy(
+                    movingMeal = meal,
+                    moveDays = if (meal == null) emptyList() else (state.today until state.today + MOVE_DAYS).toList()
+                )
+            }
+            .combine(occupiedSlots) { state, occupied -> state.copy(occupiedSlots = occupied) }
             .stateInUi(viewModelScope, MealPlannerUiState())
 
     fun selectDay(day: Long) { selectedDay.value = day }
@@ -132,6 +171,30 @@ class MealPlannerViewModel @Inject constructor(
         val slot = pickerSlot.value ?: return
         pickerSlot.value = null
         assignRecipe(selectedDay.value, slot, recipeId)
+    }
+
+    /** Opens the Move dialog for a planned meal (#19). */
+    fun openMove(entry: MealPlanEntry) { movingMeal.value = entry }
+
+    fun closeMove() { movingMeal.value = null }
+
+    /**
+     * Moves the meal the dialog is open for to [slot] on [day], then closes the dialog. The
+     * repository checks the day and that the slot is still empty; the planner then updates
+     * from Room, and the message says where the meal went or why it did not move.
+     */
+    fun moveTo(day: Long, slot: MealSlot) {
+        val entry = movingMeal.value ?: return
+        movingMeal.value = null
+        viewModelScope.launch {
+            message.value = when (repository.moveMeal(entry.meal.id, day, slot)) {
+                is MealPlanResult.Success -> "${entry.recipe.title} moved to ${dayLabel(day)}, ${slot.label}"
+                MealPlanResult.SlotOccupied -> "That slot already has a meal"
+                MealPlanResult.DayInPast -> "You can't plan a day in the past"
+                MealPlanResult.MealNotFound -> "That meal was already removed"
+                else -> "Couldn't move the meal"
+            }
+        }
     }
 
     fun today(): Long = localEpochDay(System.currentTimeMillis())
