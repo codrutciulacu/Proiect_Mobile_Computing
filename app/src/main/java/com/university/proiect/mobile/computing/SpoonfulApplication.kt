@@ -12,6 +12,9 @@ import com.university.proiect.mobile.computing.data.auth.SupabaseAuthRepository
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
 import com.university.proiect.mobile.computing.data.remote.SupabaseRecipeRemoteDataSource
+import com.university.proiect.mobile.computing.data.remote.SupabaseReviewRemoteDataSource
+import com.university.proiect.mobile.computing.data.repository.OfflineFirstReviewRepository
+import com.university.proiect.mobile.computing.data.repository.ReviewRepository
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
 import com.university.proiect.mobile.computing.data.auth.RemoteRefresh
@@ -50,6 +53,14 @@ class SpoonfulApplication : Application() {
         RoomLocalUserData(
             database = database,
             pendingChangeStore = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao())
+        )
+    }
+
+    /** Reviews (#62): cached in Room, refreshed from Supabase. For the recipe screen (#64). */
+    val reviewRepository: ReviewRepository by lazy {
+        OfflineFirstReviewRepository(
+            reviewDao = database.reviewDao(),
+            remote = SupabaseReviewRemoteDataSource(SupabaseProvider.client)
         )
     }
 
