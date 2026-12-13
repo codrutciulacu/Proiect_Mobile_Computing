@@ -28,8 +28,23 @@ sealed interface RemoteError {
     /** The row points to a recipe that is not on the server yet (foreign key). */
     data object MissingReference : RemoteError { override val isRetryable = true }
 
-    /** Another row already uses this unique value, e.g. a meal in the same slot. */
+    /**
+     * Another row already uses this unique value, e.g. a meal in the same slot, or a second
+     * review of the same recipe by the same user (#63).
+     */
     data object Conflict : RemoteError { override val isRetryable = false }
+
+    /**
+     * The recipe is not on the server, is deleted, or the user cannot see it (private recipe
+     * of someone else). Reviews (#63): the cache (#62) can drop the reviews of this recipe.
+     */
+    data object RecipeUnavailable : RemoteError { override val isRetryable = false }
+
+    /** The review to edit is not on the server (deleted, or never uploaded). */
+    data object ReviewNotFound : RemoteError { override val isRetryable = false }
+
+    /** A value breaks a server rule (check constraint), e.g. a rating outside 1–5. */
+    data object InvalidData : RemoteError { override val isRetryable = false }
 
     /** Error on the Supabase side (HTTP 5xx). */
     data class Server(val statusCode: Int) : RemoteError { override val isRetryable = true }
