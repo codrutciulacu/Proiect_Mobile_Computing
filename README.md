@@ -1,102 +1,211 @@
-# Lab 3: The AI-Assisted Prototype (the pivot)
+# Spoonful
 
-Everything so far has been practice on projects we handed you. This lab is the turn: **you invent your own app and build a working prototype, fast, using AI as much as you want.** It is the most open-ended and the most fun lab, and it is also a setup. By the end you will have felt, first hand, exactly what AI is brilliant at (getting a prototype on screen in an hour) and exactly where it stops (everything that makes an app production-grade). That gap is what Labs 4 to 10 are about, applied to *your* app.
+Spoonful helps you plan meals, save recipes and build a shopping list that keeps working when you
+have no internet, for example in a supermarket with no signal.
 
-This is your first project deliverable, and you build it in your own repository. If you are working in a team, everyone drives AI, everyone commits, and in the defense any of you can be asked about any part. Either way the skills are individual.
+It is an Android app (Kotlin, Jetpack Compose) built for the Mobile Computing course. The app is
+**offline-first**: every screen reads from a local Room database, and a background sync keeps it
+in step with a Supabase backend.
 
-Time: about two hours. You will not finish a polished app, and you are not meant to. You are meant to finish a *prototype* and a clear-eyed list of what is missing.
+## Features
 
----
+- **Home:** today's planned meals and your go-to favorites.
+- **Recipes:** browse, search by title or ingredient, filter by category, create, edit and delete recipes.
+- **Meal planner:** plan breakfast, lunch and dinner for the week; replace or move a planned meal.
+- **Favorites:** recipes you marked with the heart.
+- **Shopping list:** built from the week's planned meals, with equal ingredients merged and
+  check-offs that survive a restart.
+- **Account:** email and password sign-in; your data follows the account to another phone.
 
-## Part 1: Pick an app worth building (about 30 minutes)
+## Setup
 
-Your app choice carries the whole rest of the course, so choose deliberately. This is a **mobile computing** course, so pick something that is a mobile-computing system, not just a screen with a form. Concretely, a good pick has all of these:
+### Requirements
 
-- **Data worth keeping on the device.** There are records the user creates or collects that should survive a restart.
-- **Something across the network.** Data comes from, or goes to, a server or an API.
-- **A reason to work offline.** The app is useful, at least partly, when there is no signal.
-- **A placement question.** There is some computation that could run on the device or in the cloud, and it is not obvious which is better.
+- Android Studio (a recent stable version) with JDK 17
+- An emulator or phone with Android 7.0 (API 24) or newer
+- Access to the team's Supabase project (ask a team member for the URL and publishable key)
 
-These are not hoops. They are precisely what you will build in Labs 4 to 10 (architecture, networking, persistence, offline sync, and one mobile-computing concept), so an app with all four means the rest of the course is spent making *your* idea real.
+### 1. Clone and open
 
-Good picks (for shape, not to copy): a field-observation logger that records sightings offline and syncs when back in coverage; a transit companion that caches routes and times and still works underground; a plant-care tracker with reminders and a species-lookup API; a run tracker that records GPS offline and uploads later. Weak picks: a tip calculator, a static info screen, anything with no data, no network, and nothing to do offline.
-
-Keep the prototype **tiny**: one or two screens. You are proving the idea, not shipping it.
-
-Fill in [`docs/app-idea.md`](docs/app-idea.md), including the mobile-computing framing at the bottom. You will defend those answers all semester.
-
-## Part 2: Create your project (about 15 minutes)
-
-This is the moment you own your tooling. In Android Studio: **File → New → New Project → Empty Activity** (the Compose one). Name the app, set the package, choose a minimum SDK of 26, and finish. Android Studio picks versions that match your install, so you are not tied to ours.
-
-Then put it under version control:
-```bash
-git init
-git add -A
-git commit -m "New project from the Empty Activity template"
+```powershell
+git clone https://github.com/codrutciulacu/Proiect_Mobile_Computing.git
 ```
-Push it to a Git host (one your team shares, if you are working in a team). From here on this is **one evolving project**, not a new folder per lab: every later lab adds to this same repo through branches and pull requests.
 
-Copy the three templates from this folder (`docs/app-idea.md`, `docs/AI-USE-LOG.md`, `reflection.md`) into your new repo so your documentation lives with your code.
+Open the folder in Android Studio and let Gradle sync. The Gradle wrapper (Gradle 9.9) downloads
+itself; there is nothing else to install.
 
-## Part 3: Prototype with AI (about 60 minutes)
+### 2. Add the Supabase keys
 
-Now go fast. Use AI freely: **Gemini in Android Studio** (built into the IDE), a chat model, or both. Reuse what you learned in Lab 2 (composables, state, lists, navigation) and let AI generate the rest.
+Add two lines to `local.properties` in the project root. This file is git-ignored, so the keys
+are never committed.
 
-Aim for a **clickable prototype**: your core screen or two, wired with navigation, showing data. The data can be completely fake at this stage, a hardcoded list in memory is perfect. No database and no real network yet.
+```properties
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_...
+```
 
-### A word on "vibe coding"
+Use the **publishable key** (Supabase dashboard: Project Settings → API Keys). Never put a secret
+key (`sb_secret_...`) or the legacy `service_role` key in the app.
 
-The term (coined by Andrej Karpathy in 2025) means giving in to the vibes: you describe what you want in plain language, accept what the model produces, and barely look at the code. For a throwaway prototype like today's, that is allowed and genuinely fun, so lean into the speed. But notice the habit you are forming, because it is exactly the one that fails you next: from Lab 4 on you own every line in a defense, and "I accepted everything and did not read it" is not an answer. Treat today as the one time you get to vibe-code, and start practising the disciplined version below even now.
+Without these lines the app still builds, but it cannot sign in or sync.
 
-### Driving an AI assistant well (the skill you keep)
+### 3. Run
 
-- **Give it context.** Tell it you are on Jetpack Compose with Material 3, minimum SDK 26. The more it knows about your setup, the less it guesses wrong.
-- **Ask for small pieces.** One screen, one composable, or some sample data at a time, not "build my whole app." Small requests are easier to check and to fix.
-- **Read and run everything.** Look at what it produced, run it, and see whether it does what you meant. If it does not compile or misses the point, say so specifically and iterate.
-- **Stay in charge of the structure.** You decide the screens and the shape of the data; let AI fill in the pieces. It is a fast typist, not the architect.
-- **Keep the log as you go** in [`docs/AI-USE-LOG.md`](docs/AI-USE-LOG.md): what you asked, what it produced, and what you kept or threw away and why. This is required, and it is far easier live than reconstructed.
+Run the `app` configuration from Android Studio, or install the debug build from a terminal:
 
-To get more out of the in-IDE assistant, see [About Gemini in Android Studio](https://developer.android.com/studio/gemini/overview) and [6 expert tips for Gemini in Android Studio](https://android-developers.googleblog.com/2026/03/supercharge-your-android-development.html).
+```powershell
+.\gradlew installDebug
+```
 
-## Part 4: Find the ceiling (this is the lesson)
+On the first launch, create an account or sign in with email and password. A new account gets a
+confirmation email; confirm it, then sign in. The first sign-in needs internet. After that the
+session is saved on the phone and the app works offline.
 
-Once the prototype runs, deliberately push on it and watch what happens:
+### 4. Run the tests
 
-- **Rotate the device.** Does your state survive, or does the screen reset?
-- **Kill the app and reopen it.** Is anything the user entered still there?
-- **Turn on airplane mode.** Does it degrade gracefully, show nothing, or crash?
-- **Add 500 items** to your list. Is it still smooth?
-- **Imagine two people editing the same data.** Is there any notion of sync or conflict?
+```powershell
+.\gradlew testDebugUnitTest
+```
 
-Most prototypes fall over on several of these, and that is exactly the point. AI gave you a user interface. It did not give you **architecture, persistence, offline behaviour, networking, or tests**, and it will not, because those are engineering decisions about your specific constraints, not boilerplate it can pattern-match. That is the difference between a prototype and a product, and it is the rest of this course.
+```powershell
+.\gradlew connectedDebugAndroidTest
+```
 
-In [`reflection.md`](reflection.md), write down what broke and what is missing, and map each gap to the lab that fixes it (architecture is Lab 4, networking Lab 5, persistence Lab 6, offline and sync Lab 7, dependency injection Lab 8, testing and CI Lab 9, the mobile-computing concept Lab 10).
+The first command runs the unit tests on the computer. The second runs the instrumented tests
+(Room, migrations, Supabase) on a running emulator. The Supabase tests need a test user; see
+[docs/testing.md](docs/testing.md) and [docs/supabase-setup.md](docs/supabase-setup.md).
 
-## Part 5: The systems question
+GitHub Actions builds the app and runs the unit tests on every push to `main` and every pull
+request into it (`.github/workflows/android.yml`). It reads the Supabase keys from the repository secrets.
 
-Because this is a mobile computing course, answer these for your app now (in the framing section of `docs/app-idea.md`), and expect to revisit and defend them all semester:
+## Project structure
 
-- What data lives on the device, and what lives on a server?
-- What must keep working with no signal?
-- Is there any computation that could run on-device instead of in the cloud, and what would you trade if you moved it (latency, energy, privacy, bandwidth)?
+All app code is in `app/src/main/java/com/university/proiect/mobile/computing/`:
 
-You do not need final answers. You need to have started thinking like a mobile systems engineer about your own app.
+| Package | What is in it |
+| --- | --- |
+| `ui/screens/` | One folder per screen: the composable and its ViewModel |
+| `ui/theme/` | Colors, typography and the Material 3 theme |
+| `model/` | Domain models used by the UI (`Recipe`, `PlannedMeal`, `ShoppingListItem`, ...) |
+| `di/` | Hilt modules that provide the database, DAOs and repositories |
+| `data/repository/` | Repository interfaces and their offline-first implementations |
+| `data/local/` | Room database, entities, DAOs, mappers and migrations |
+| `data/seed/` | Starter recipes for a new account |
+| `data/shopping/` | Shopping list generation from planned meals |
+| `data/remote/` | Supabase client and remote data sources |
+| `data/sync/` | Upload of local changes, download from the server, background worker |
+| `data/auth/` | Sign-in, sign-out and the local data of the signed-in user |
 
----
+Other folders: `supabase/` holds the SQL migrations and the access-rule tests, `docs/` holds the
+project documentation.
 
-## Done when
+## Architecture
 
-- You have your **own project repository** with a **running prototype** (your core screen or two, showing data), committed and pushed.
-- `docs/app-idea.md`, `docs/AI-USE-LOG.md`, and `reflection.md` are filled in and live in that repo.
-- If you are working in a team, **every member has made at least one commit.**
+**Owner: Codrut Ciulacu**
 
-There is nothing to make "green" here: the deliverable is a prototype plus honest documentation of how you built it and what it still lacks.
+The app follows the recommended Android architecture: **UI → ViewModel → Repository → data
+sources**. Each layer only talks to the one below it.
 
-## Using AI on this lab
+```
+Compose screen  ──collects──►  ViewModel (StateFlow<UiState>)
+                                   │ calls
+                                   ▼
+                     Repository (interface, offline-first)
+                       │ reads and writes            │ syncs in the background
+                       ▼                             ▼
+                 Room database  ◄──── SyncWorker ────►  Supabase
+```
 
-Use AI as much as you like for the prototype itself; that is the point of the lab. But the graded substance is your **understanding**, shown two ways: the **AI-use log** (what you prompted, what you kept or rejected and why) and the **reflection** (where AI stopped and what production needs). In the defense you must be able to explain and change any line in your prototype, no matter who or what wrote it. The lesson of Lab 3 is precisely that AI gets you to a prototype and no further; the judgment in Labs 4 to 10 is the part AI cannot supply, and the part you are here to learn.
+- **Screens** are Jetpack Compose with Material 3. They contain no business logic: they show
+  state and call ViewModel functions. Screens take callbacks such as `onRecipeClick`, so they do
+  not need to know about each other.
+- **ViewModels** expose one `StateFlow<XUiState>` per screen, built by combining repository
+  Flows (`combine`, `flatMapLatest`) and shared with the `stateInUi` helper in `ui/Flow.kt`.
+  Actions run in `viewModelScope`. One-time messages are part of the state and are cleared with
+  `onMessageShown()`.
+- **Repositories** are interfaces (`RecipeRepository`, `MealPlanRepository`,
+  `ShoppingListRepository`, `ReviewRepository`), so ViewModels can be tested with fakes. Results
+  that can fail return a sealed type (for example `MealPlanResult.DayInPast`) instead of throwing.
+- **Dependency injection** uses Hilt. `SpoonfulApplication` is `@HiltAndroidApp`, ViewModels are
+  `@HiltViewModel`, and `di/DatabaseModule` and `di/RepositoryModule` provide the database, DAOs
+  and repositories as singletons.
+- **Screens and sign-in:** `MainActivity` shows the sign-in screen or the app depending on the
+  auth state. `SpoonfulApp` hosts the signed-in screens, the top bar and the bottom bar.
+- **Dates** are stored as epoch days (`Long`). The app supports API 24, which has no
+  `java.time`, so dates are computed without it (see `localEpochDay`).
 
-## What's next
+## Local caching
 
-Lab 4 takes this prototype and gives it a real structure: a ViewModel, unidirectional state, and a clean separation between UI and logic. You stop vibe-coding and start engineering, on your own app.
+**Owner: Stefania Vilcea**
+
+Room is the single source of truth for the UI. Everything the user sees comes from Room Flows, so
+the app works fully offline and screens update by themselves when the data changes.
+
+- **Database:** `AppDatabase` (version 5) with tables for recipes, ingredients, planned meals,
+  shopping-list check-offs and cached reviews. There is one app-wide instance, provided by Hilt.
+- **DAOs** return `Flow`s for reads and use transactions for writes that touch several tables
+  (for example a recipe with its ingredients). `@Upsert` is used instead of `REPLACE`, because
+  `REPLACE` deletes the row first and would cascade-delete its ingredients and planned meals.
+- **Migrations** are written by hand in `Migrations.kt` and checked against the exported schemas
+  in `app/schemas/` by `MigrationTest`. There is no destructive fallback, so user data is never
+  wiped by an update.
+- **Pending changes:** every local write sets `pending_sync = 1` and a newer `updated_at` in the
+  same transaction. Deletes are soft (`is_deleted = 1`) until the server has the deletion. A row
+  is marked synced only if it was not edited again during the upload.
+- **Starter recipes** are seeded for a new account (`data/seed/`) and uploaded like any other
+  recipe.
+- **Shopping list:** `ShoppingListGenerator` builds the list from the week's planned meals,
+  merging equal ingredients and compatible units (g with kg, ml with l). Check-offs are stored
+  per item and date range, and an item is unchecked again when the amount it needs changes.
+- **Search and filters** run as Room queries over titles and ingredient names, so they work
+  offline.
+
+## Networking
+
+**Owner: Cristina Ionescu**
+
+Supabase (Postgres, a REST API and Auth) is the shared copy of the data, used for backup and to
+bring the data to other phones. The app talks to it through
+[supabase-kt](https://github.com/supabase-community/supabase-kt).
+
+- **Client:** `SupabaseProvider` builds one app-wide client from `SUPABASE_URL` and
+  `SUPABASE_ANON_KEY` (copied into `BuildConfig` from `local.properties`).
+- **Auth:** email and password sign-in (`SupabaseAuthRepository`). supabase-kt stores the session
+  on the phone, so later launches skip sign-in and work offline. Signing out clears the local
+  data of that account.
+- **Server schema and access rules:** `supabase/migrations/` creates the tables and Row Level
+  Security policies: each user only sees and changes their own rows, and public recipes can be
+  read by every signed-in user. Requests without a session get nothing. `supabase/tests/rls_tests.sql` checks these rules as two test users. The
+  migrations are run in the Supabase SQL editor.
+- **Remote data sources** (`data/remote/`) wrap every request in `RemoteResult`, turning network
+  and server errors into types the sync code can act on.
+- **Sync:** `SyncWorker` (WorkManager) runs when the phone is online. It is requested at app
+  start, after sign-in and after every local change, with at most one sync waiting at a time.
+  - **Upload:** `PendingChangeUploader` sends the pending rows to Supabase.
+  - **Conflicts:** last write wins on `updated_at`, and the server wins a tie. The server
+    enforces the same rule with the `keep_newer_version` trigger. When the server's copy wins, it
+    is written back into Room.
+  - **Download:** after the upload, the user's recipes, meal plan and favorites are downloaded
+    into Room, so changes from another phone show up.
+  - Failed runs are retried with exponential backoff.
+
+The full data contract (ids, ownership, deletion and conflict rules) is in
+[docs/backend-contract.md](docs/backend-contract.md).
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [docs/app-idea.md](docs/app-idea.md) | The app idea and its mobile-computing framing |
+| [docs/backend-contract.md](docs/backend-contract.md) | Data contract between Room and Supabase |
+| [docs/supabase-setup.md](docs/supabase-setup.md) | Supabase keys, test user and CI secrets |
+| [docs/testing.md](docs/testing.md) | How to run the unit and instrumented tests |
+| [docs/AI-USE-LOG.md](docs/AI-USE-LOG.md) | Log of AI use during the project |
+
+## Team
+
+| Name | Area |
+| --- | --- |
+| Codrut Ciulacu | Architecture |
+| Stefania Vilcea | Local caching |
+| Cristina Ionescu | Networking |

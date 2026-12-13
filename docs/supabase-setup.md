@@ -24,11 +24,11 @@ Without these lines the app still builds and runs offline; it just cannot reach 
 Legacy anon/service_role keys are retired in early 2027, so the app uses the new publishable key.
 It is safe in the app only because every table has Row Level Security (#51).
 
-## Anonymous sign-in
+## Sign-in
 
-The connection check signs in anonymously, so the project has
-Authentication → Sign In / Providers → **Allow anonymous sign-ins** enabled. Identity decisions are
-documented with #65.
+Users sign in with email and password (#65, #78), so the project has the **Email** provider
+enabled (Authentication → Sign In / Providers). **Allow anonymous sign-ins** is turned off, because
+every request must come from a signed-in account.
 
 ## Remote data source tests
 
