@@ -17,6 +17,14 @@ in step with a Supabase backend.
   check-offs that survive a restart.
 - **Account:** email and password sign-in; your data follows the account to another phone.
 
+## Owners
+
+| Section | Owner |
+| --- | --- |
+| Architecture | Codrut Ciulacu |
+| Local caching | Stefania Vilcea |
+| Networking | Cristina Ionescu |
+
 ## Setup
 
 ### Requirements
@@ -109,10 +117,3 @@ project documentation.
 | [docs/testing.md](docs/testing.md) | How to run the unit and instrumented tests |
 | [docs/AI-USE-LOG.md](docs/AI-USE-LOG.md) | Log of AI use during the project |
 
-## Owners
-
-| Section | Owner |
-| --- | --- |
-| Architecture | Codrut Ciulacu |
-| Local caching | Stefania Vilcea |
-| Networking | Cristina Ionescu |
