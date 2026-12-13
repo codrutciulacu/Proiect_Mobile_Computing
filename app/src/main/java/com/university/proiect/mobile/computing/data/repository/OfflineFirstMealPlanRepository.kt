@@ -21,13 +21,16 @@ import java.util.UUID
  *
  * @param today the current day as an epoch day in the user's time zone; injected so tests
  *   do not depend on the real date.
+ * @param requestSync called after every successful write (#28). A rejected action (day in the
+ *   past, slot occupied, ...) changed nothing, so it does not ask for a sync.
  */
 class OfflineFirstMealPlanRepository(
     private val mealPlanDao: MealPlanDao,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val today: () -> Long = { localEpochDay(System.currentTimeMillis()) }
+    private val today: () -> Long = { localEpochDay(System.currentTimeMillis()) },
+    private val requestSync: () -> Unit = {}
 ) : MealPlanRepository {
 
     override fun observeRange(startDay: Long, endDay: Long): Flow<List<MealPlanEntry>> {
@@ -46,7 +49,7 @@ class OfflineFirstMealPlanRepository(
 
     override suspend fun assignRecipe(day: Long, slot: MealSlot, recipeId: String): MealPlanResult =
         withContext(dispatcher) {
-            when {
+            val result = when {
                 day < today() -> MealPlanResult.DayInPast
                 !mealPlanDao.isRecipeAvailable(recipeId) -> MealPlanResult.RecipeNotFound
                 else -> MealPlanResult.Success(
@@ -59,24 +62,32 @@ class OfflineFirstMealPlanRepository(
                     )
                 )
             }
+            result.alsoRequestSyncOnSuccess()
         }
 
     override suspend fun moveMeal(mealId: String, toDay: Long, toSlot: MealSlot): MealPlanResult =
         withContext(dispatcher) {
             if (toDay < today()) return@withContext MealPlanResult.DayInPast
-            when (val outcome = mealPlanDao.move(mealId, toDay, toSlot, idGenerator(), clock())) {
+            val result = when (val outcome = mealPlanDao.move(mealId, toDay, toSlot, idGenerator(), clock())) {
                 is MoveOutcome.Moved -> MealPlanResult.Success(outcome.mealId)
                 MoveOutcome.SourceMissing -> MealPlanResult.MealNotFound
                 MoveOutcome.TargetOccupied -> MealPlanResult.SlotOccupied
             }
+            result.alsoRequestSyncOnSuccess()
         }
 
     override suspend fun removeMeal(mealId: String): MealPlanResult = withContext(dispatcher) {
-        if (mealPlanDao.markDeleted(mealId, updatedAt = clock()) > 0) {
+        val result = if (mealPlanDao.markDeleted(mealId, updatedAt = clock()) > 0) {
             MealPlanResult.Success(mealId)
         } else {
             MealPlanResult.MealNotFound
         }
+        result.alsoRequestSyncOnSuccess()
+    }
+
+    private fun MealPlanResult.alsoRequestSyncOnSuccess(): MealPlanResult {
+        if (this is MealPlanResult.Success) requestSync()
+        return this
     }
 }
 
