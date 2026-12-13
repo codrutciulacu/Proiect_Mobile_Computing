@@ -3,6 +3,7 @@ package com.university.proiect.mobile.computing.data.repository
 import com.university.proiect.mobile.computing.model.MealPlanEntry
 import com.university.proiect.mobile.computing.model.MealSlot
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /**
  * The single entry point for the weekly meal plan, used by the planner and shopping-list
@@ -31,6 +32,9 @@ interface MealPlanRepository {
     /** The seven days starting at [weekStartDay]. */
     fun observeWeek(weekStartDay: Long): Flow<List<MealPlanEntry>> =
         observeRange(weekStartDay, weekStartDay + 6)
+
+    fun observeDay(day: Long): Flow<List<MealPlanEntry>> =
+        observeRange(day, day)
 
     /** The meal in one slot, or null when the slot is empty. */
     fun observeSlot(day: Long, slot: MealSlot): Flow<MealPlanEntry?>
