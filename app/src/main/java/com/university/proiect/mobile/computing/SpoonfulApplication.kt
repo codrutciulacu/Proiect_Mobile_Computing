@@ -2,13 +2,25 @@ package com.university.proiect.mobile.computing
 
 import android.app.Application
 import android.util.Log
+import com.university.proiect.mobile.computing.data.auth.AccountDataSetup
+import com.university.proiect.mobile.computing.data.auth.AuthRepository
+import com.university.proiect.mobile.computing.data.auth.AuthState
+import com.university.proiect.mobile.computing.data.auth.LocalUserData
+import com.university.proiect.mobile.computing.data.auth.RoomLocalUserData
+import com.university.proiect.mobile.computing.data.auth.SharedPrefsLastUserStore
+import com.university.proiect.mobile.computing.data.auth.SupabaseAuthRepository
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
+import com.university.proiect.mobile.computing.data.remote.SupabaseRecipeRemoteDataSource
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
+import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
 /**
@@ -21,16 +33,52 @@ class SpoonfulApplication : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.getInstance(this) }
 
+    /**
+     * Objects are built here by hand until Hilt is added (#67); each class gets what it needs
+     * through its constructor, so Hilt only has to take over this list.
+     * Needs Supabase settings in local.properties (see SupabaseProvider.isConfigured).
+     */
+    val authRepository: AuthRepository by lazy { SupabaseAuthRepository(SupabaseProvider.client.auth) }
+
+    val localUserData: LocalUserData by lazy {
+        RoomLocalUserData(
+            database = database,
+            pendingChangeStore = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao())
+        )
+    }
+
+    val accountDataSetup: AccountDataSetup by lazy {
+        AccountDataSetup(
+            lastUser = SharedPrefsLastUserStore(this),
+            clearLocalData = { localUserData.clear() },
+            hasLocalRecipes = { database.recipeDao().count() > 0 },
+            recipeRemote = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
+            seedStarterRecipes = { StarterRecipeSeeder(database.recipeDao()).seedIfEmpty() },
+            // Placeholder until the refresh into Room exists (#25, Local Persistence).
+            remoteRefresh = { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
-        applicationScope.launch {
-            try {
-                val seeded = StarterRecipeSeeder(database.recipeDao()).seedIfEmpty()
-                if (seeded) Log.i(TAG, "Inserted starter recipes")
-            } catch (e: Exception) {
-                // Seeding is a convenience; the app still works with an empty database.
-                Log.e(TAG, "Seeding starter recipes failed", e)
+        if (SupabaseProvider.isConfigured) {
+            // After each sign-in (and at every start of a signed-in app): starter recipes for a
+            // new account, or the user's data on a new phone (#78). Was a plain seed before.
+            applicationScope.launch {
+                authRepository.authState
+                    .distinctUntilChanged()
+                    .filterIsInstance<AuthState.SignedIn>()
+                    .collect { signedIn ->
+                        try {
+                            Log.i(TAG, "Account data setup: ${accountDataSetup.run(signedIn.userId)}")
+                        } catch (e: Exception) {
+                            // A convenience; the app still works with an empty database.
+                            Log.e(TAG, "Account data setup failed", e)
+                        }
+                    }
             }
+        }
+        applicationScope.launch {
             try {
                 // Shopping-list checks of periods that ended more than a month ago are not
                 // needed any more; drop them so the table does not grow forever.
@@ -45,7 +93,7 @@ class SpoonfulApplication : Application() {
             applicationScope.launch {
                 SupabaseProvider.checkConnection()
                     .onSuccess { Log.i(TAG, "Supabase reachable, user id $it") }
-                    .onFailure { Log.w(TAG, "Supabase not reachable", it) }
+                    .onFailure { Log.w(TAG, "Supabase check failed", it) }
             }
         }
     }
