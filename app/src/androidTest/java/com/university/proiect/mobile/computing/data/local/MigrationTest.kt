@@ -152,17 +152,23 @@ class MigrationTest {
     @Test
     fun migrate4To5GivesUuidsToIngredientsAndStarterRecipes() {
         val oldStarterId = "starter-lemon-garlic-pasta"
+        val otherStarterId = "starter-overnight-oats"
         // A user on version 4: a starter recipe (fixed id, favorite, planned, with a cached
-        // review) and an own recipe, both already synced, with auto-increment ingredient ids.
+        // review), a starter that is not a favorite and an own recipe, all already synced
+        // (favorites uploaded too), with auto-increment ingredient ids.
         helper.createDatabase(testDb, 4).apply {
-            listOf(oldStarterId to "Lemon Garlic Butter Pasta", "r1" to "Own soup").forEach { (id, title) ->
+            listOf(
+                oldStarterId to "Lemon Garlic Butter Pasta",
+                otherStarterId to "Overnight Oats",
+                "r1" to "Own soup"
+            ).forEach { (id, title) ->
                 insert("recipes", SQLiteDatabase.CONFLICT_ABORT, ContentValues().apply {
                     put("id", id); put("title", title); put("prep_time_minutes", 15)
                     put("calories", 500); put("instructions", "Boil."); put("category", "Quick Dinner")
                     put("rating", 4.5); put("is_favorite", if (id == oldStarterId) 1 else 0)
                     put("updated_at", 10L); put("pending_sync", 0); put("is_deleted", 0)
                     put("favorite_updated_at", if (id == oldStarterId) 10L else 0L)
-                    put("favorite_pending", if (id == oldStarterId) 1 else 0)
+                    put("favorite_pending", 0) // the favorite was already uploaded for the old id
                 })
             }
             listOf(oldStarterId to "Spaghetti", oldStarterId to "Butter", "r1" to "Water").forEachIndexed { i, (recipeId, name) ->
@@ -187,15 +193,22 @@ class MigrationTest {
         val db = openWithRoom()
         runBlocking {
             val recipes = db.recipeDao().observeAll().first()
-            assertEquals(2, recipes.size)
+            assertEquals(3, recipes.size)
             assertTrue(recipes.none { it.recipe.id.startsWith("starter-") })
 
             // The starter has a new random id, is pending upload and kept its favorite and data.
+            // The favorite is pending again: the server only has it for the old id (PR #92).
             val pasta = recipes.first { it.recipe.title == "Lemon Garlic Butter Pasta" }
             val newId = pasta.recipe.id
             UUID.fromString(newId)
             assertTrue(pasta.recipe.pendingSync)
             assertTrue(pasta.recipe.isFavorite && pasta.recipe.favoritePending)
+
+            // A starter that is not a favorite gets a new id too, but no favorite to upload.
+            val oats = recipes.first { it.recipe.title == "Overnight Oats" }
+            UUID.fromString(oats.recipe.id)
+            assertTrue(oats.recipe.pendingSync)
+            assertTrue(!oats.recipe.isFavorite && !oats.recipe.favoritePending)
             assertEquals(listOf("Spaghetti", "Butter"), pasta.ingredients.sortedBy { it.position }.map { it.name })
             // Its planned meal and cached review follow it.
             assertEquals(newId, db.mealPlanDao().getById("m1")!!.recipeId)

@@ -107,7 +107,7 @@ object Migrations {
      * - Starter recipes seeded before this version have fixed ids (`starter-…`) that are the same
      *   on every phone, so the server refuses them for a second user. Each one gets a random UUID,
      *   and its ingredients, planned meals and cached reviews follow it. They become pending, so
-     *   the next sync uploads them once (PR #80).
+     *   the next sync uploads them once (PR #80); a starter favorite becomes pending as well (PR #92).
      *
      * The steps never leave a row pointing to a recipe that does not exist, so they are safe
      * whether or not foreign keys are enforced during the migration.
@@ -119,7 +119,9 @@ object Migrations {
                 "CREATE TEMP TABLE `starter_ids` AS " +
                     "SELECT `id` AS `old_id`, $SQL_UUID AS `new_id` FROM `recipes` WHERE `id` LIKE 'starter-%'"
             )
-            // 2. A copy of each starter recipe under its new id, pending upload.
+            // 2. A copy of each starter recipe under its new id, pending upload. A favorite is
+            //    pending too, even if it was uploaded for the old id: the server has no favorite
+            //    for the new id yet, so it must be uploaded again (same as the seeder does).
             db.execSQL(
                 """
                 INSERT INTO `recipes` (`id`, `title`, `prep_time_minutes`, `calories`, `instructions`,
@@ -127,7 +129,7 @@ object Migrations {
                     `favorite_updated_at`, `favorite_pending`)
                 SELECT s.`new_id`, r.`title`, r.`prep_time_minutes`, r.`calories`, r.`instructions`,
                     r.`category`, r.`rating`, r.`is_favorite`, r.`updated_at`, 1, r.`is_deleted`,
-                    r.`favorite_updated_at`, r.`favorite_pending`
+                    r.`favorite_updated_at`, MAX(r.`is_favorite`, r.`favorite_pending`)
                 FROM `recipes` r JOIN `starter_ids` s ON r.`id` = s.`old_id`
                 """.trimIndent()
             )
