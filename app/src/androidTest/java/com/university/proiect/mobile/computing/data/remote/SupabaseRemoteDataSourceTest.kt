@@ -22,8 +22,8 @@ import kotlin.random.Random
 /**
  * Runs the remote data sources against the real Supabase project, signed in as the test user
  * from local.properties (SUPABASE_TEST_EMAIL / SUPABASE_TEST_PASSWORD). Skipped when they are
- * missing, e.g. in CI. Every recipe it creates is removed at the end (meals and ingredients
- * go with it through on delete cascade).
+ * missing, e.g. in CI. Every recipe it creates is removed at the end (meals, ingredients and
+ * favorites go with it through on delete cascade).
  */
 @RunWith(AndroidJUnit4::class)
 class SupabaseRemoteDataSourceTest {
@@ -31,6 +31,7 @@ class SupabaseRemoteDataSourceTest {
     private val client get() = SupabaseProvider.client
     private lateinit var recipes: SupabaseRecipeRemoteDataSource
     private lateinit var meals: SupabaseMealPlanRemoteDataSource
+    private lateinit var favorites: SupabaseFavoriteRemoteDataSource
     private val createdRecipeIds = mutableListOf<String>()
 
     @Before
@@ -48,6 +49,7 @@ class SupabaseRemoteDataSourceTest {
         }
         recipes = SupabaseRecipeRemoteDataSource(client)
         meals = SupabaseMealPlanRemoteDataSource(client)
+        favorites = SupabaseFavoriteRemoteDataSource(client)
     }
 
     @After
@@ -140,6 +142,31 @@ class SupabaseRemoteDataSourceTest {
         assertEquals(UploadOutcome.SAVED, meals.deleteMeal(meal.id, now + 1_000).value())
         assertEquals(true, meals.fetchMeal(meal.id).value()?.isDeleted)
         assertEquals(null, meals.fetchMeal(UUID.randomUUID().toString()).value())
+    }
+
+    @Test
+    fun favoriteNeedsItsRecipeOnServer_thenSetUnsetAndLastWriteWins() = runBlocking {
+        val recipe = newRecipe()
+        val now = System.currentTimeMillis()
+
+        assertEquals(
+            RemoteResult.Failure(RemoteError.MissingReference),
+            favorites.upsertFavorite(recipe.id, isFavorite = true, updatedAt = now)
+        )
+
+        recipes.upsertRecipe(recipe, now).value()
+        assertEquals(UploadOutcome.SAVED, favorites.upsertFavorite(recipe.id, true, now).value())
+        assertEquals(RemoteFavorite(recipe.id, true, now), favorites.fetchFavorite(recipe.id).value())
+        // The same upload again (e.g. a retry after a lost answer) still counts as saved.
+        assertEquals(UploadOutcome.SAVED, favorites.upsertFavorite(recipe.id, true, now).value())
+
+        // Unmarking keeps the row, with is_favorite = false.
+        assertEquals(UploadOutcome.SAVED, favorites.upsertFavorite(recipe.id, false, now + 1_000).value())
+        assertTrue(favorites.fetchFavoritesChangedSince(now).value().any { it == RemoteFavorite(recipe.id, false, now + 1_000) })
+
+        // An older tap from another phone is ignored (last write wins).
+        assertEquals(UploadOutcome.SERVER_IS_NEWER, favorites.upsertFavorite(recipe.id, true, now + 500).value())
+        assertEquals(false, favorites.fetchFavorite(recipe.id).value()?.isFavorite)
     }
 
     @Test

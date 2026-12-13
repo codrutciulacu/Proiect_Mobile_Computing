@@ -1,4 +1,4 @@
-package com.university.proiect.mobile.computing.ui.screens
+package com.university.proiect.mobile.computing.ui.screens.recipedetails
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -16,10 +16,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.university.proiect.mobile.computing.data.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.model.Review
@@ -28,31 +31,24 @@ import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTh
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecipeDetailScreenView(
-    recipe: Recipe,
+    recipeId: String,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
-    onFavoriteToggle: (Boolean) -> Unit = {}
 ) {
-    var isFavorite by remember(recipe.id) { mutableStateOf(recipe.isFavorite) }
-    var checkedIngredients by remember(recipe.id) { mutableStateOf(setOf<Int>()) }
-    var completedSteps by remember(recipe.id) { mutableStateOf(setOf<Int>()) }
 
-    var newReviewAuthor by remember { mutableStateOf("") }
-    var newReviewComment by remember { mutableStateOf("") }
-    var newReviewRating by remember { mutableStateOf(5) }
-    var reviewList by remember(recipe.id) { mutableStateOf(recipe.reviews) }
-    var isReviewDialogOpen by remember { mutableStateOf(false) }
-
-    val snackbarHostState = remember { SnackbarHostState() }
+    val viewModel = hiltViewModel<RecipeDetailViewModel, RecipeDetailViewModel.Factory>(
+        key = recipeId,
+    ) { factory -> factory.create(recipeId) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(viewModel.snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = recipe.title,
+                        text = state.recipe?.title ?: "Lorem Ipsum",
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         maxLines = 1
@@ -70,14 +66,13 @@ fun RecipeDetailScreenView(
                 actions = {
                     IconButton(
                         onClick = {
-                            isFavorite = !isFavorite
-                            onFavoriteToggle(isFavorite)
+                            viewModel.onToggleFavorite()
                         }
                     ) {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            imageVector = if (state.recipe?.isFavorite ?: false) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "Favorite",
-                            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = { /* Share recipe */ }) {
@@ -134,7 +129,7 @@ fun RecipeDetailScreenView(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                     ) {
                         Text(
-                            text = recipe.category.uppercase(),
+                            text = state.recipe?.category?.uppercase() ?: "",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -147,7 +142,7 @@ fun RecipeDetailScreenView(
             // Recipe Title and Quick Metrics
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = recipe.title,
+                    text = state.recipe?.title ?: "",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -158,18 +153,18 @@ fun RecipeDetailScreenView(
                 ) {
                     MetricChip(
                         icon = Icons.Default.Timer,
-                        label = "${recipe.prepTimeMinutes} min",
+                        label = "${state.recipe?.prepTimeMinutes} min",
                         subtitle = "Cook time"
                     )
                     MetricChip(
                         icon = Icons.Default.LocalFireDepartment,
-                        label = "${recipe.calories} kcal",
+                        label = "${state.recipe?.calories} kcal",
                         subtitle = "Per serving"
                     )
                     MetricChip(
                         icon = Icons.Default.Star,
-                        label = String.format("%.1f", recipe.rating),
-                        subtitle = "(${reviewList.size} reviews)",
+                        label = String.format("%.1f", state.recipe?.rating),
+                        subtitle = "(${viewModel.reviewList.size} reviews)",
                         tint = Color(0xFFF59E0B)
                     )
                 }
@@ -231,15 +226,19 @@ fun RecipeDetailScreenView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Kitchen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.Kitchen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Text(
-                                text = "Ingredients (${recipe.ingredients.size})",
+                                text = "Ingredients (${state.recipe?.ingredients?.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
-                            text = "${checkedIngredients.size}/${recipe.ingredients.size} ready",
+                            text = "${viewModel.checkedIngredients.size}/${state.recipe?.ingredients?.size} ready",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -247,14 +246,16 @@ fun RecipeDetailScreenView(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-                    recipe.ingredients.forEachIndexed { index, ingredient ->
-                        val isChecked = checkedIngredients.contains(index)
+                    state.recipe?.ingredients?.forEachIndexed { index, ingredient ->
+                        val isChecked = viewModel.checkedIngredients.contains(index)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(
-                                    if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    if (isChecked) MaterialTheme.colorScheme.primaryContainer.copy(
+                                        alpha = 0.35f
+                                    )
                                     else Color.Transparent
                                 )
                                 .padding(vertical = 4.dp, horizontal = 4.dp),
@@ -264,10 +265,10 @@ fun RecipeDetailScreenView(
                             Checkbox(
                                 checked = isChecked,
                                 onCheckedChange = { checked ->
-                                    checkedIngredients = if (checked) {
-                                        checkedIngredients + index
+                                    viewModel.checkedIngredients = if (checked) {
+                                        viewModel.checkedIngredients + index
                                     } else {
-                                        checkedIngredients - index
+                                        viewModel.checkedIngredients - index
                                     }
                                 }
                             )
@@ -298,7 +299,11 @@ fun RecipeDetailScreenView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Text(
                             text = "Cooking Steps",
                             style = MaterialTheme.typography.titleMedium,
@@ -308,16 +313,18 @@ fun RecipeDetailScreenView(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-                    recipe.steps.forEachIndexed { index, step ->
+                    state.recipe?.steps?.forEachIndexed { index, step ->
                         val stepNumber = index + 1
-                        val isDone = completedSteps.contains(index)
+                        val isDone = viewModel.completedSteps.contains(index)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(
-                                    if (isDone) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                    if (isDone) MaterialTheme.colorScheme.primaryContainer.copy(
+                                        alpha = 0.25f
+                                    )
                                     else Color.Transparent
                                 )
                                 .padding(8.dp),
@@ -357,7 +364,8 @@ fun RecipeDetailScreenView(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 TextButton(
                                     onClick = {
-                                        completedSteps = if (isDone) completedSteps - index else completedSteps + index
+                                        viewModel.completedSteps =
+                                            if (isDone) viewModel.completedSteps - index else viewModel.completedSteps + index
                                     },
                                     contentPadding = PaddingValues(0.dp)
                                 ) {
@@ -394,15 +402,23 @@ fun RecipeDetailScreenView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.RateReview, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Default.RateReview,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Text(
                                 text = "Reviews & Tips",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        TextButton(onClick = { isReviewDialogOpen = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        TextButton(onClick = { viewModel.isReviewDialogOpen = true }) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Add Review")
                         }
@@ -410,14 +426,14 @@ fun RecipeDetailScreenView(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
-                    if (reviewList.isEmpty()) {
+                    if (viewModel.reviewList.isEmpty()) {
                         Text(
                             text = "No reviews yet. Be the first corporate chef to rate this!",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline
                         )
                     } else {
-                        reviewList.forEach { review ->
+                        viewModel.reviewList.forEach { review ->
                             ReviewItemRow(review = review)
                         }
                     }
@@ -427,15 +443,15 @@ fun RecipeDetailScreenView(
     }
 
     // Add Review Dialog
-    if (isReviewDialogOpen) {
+    if (viewModel.isReviewDialogOpen) {
         AlertDialog(
-            onDismissRequest = { isReviewDialogOpen = false },
+            onDismissRequest = { viewModel.isReviewDialogOpen = false },
             title = { Text("Write a Review", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        value = newReviewAuthor,
-                        onValueChange = { newReviewAuthor = it },
+                        value = viewModel.newReviewAuthor,
+                        onValueChange = { viewModel.newReviewAuthor = it },
                         label = { Text("Your Name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -447,19 +463,19 @@ fun RecipeDetailScreenView(
                     ) {
                         Text("Rating:", style = MaterialTheme.typography.bodyMedium)
                         (1..5).forEach { star ->
-                            IconButton(onClick = { newReviewRating = star }) {
+                            IconButton(onClick = { viewModel.newReviewRating = star }) {
                                 Icon(
                                     Icons.Default.Star,
                                     contentDescription = "$star stars",
-                                    tint = if (star <= newReviewRating) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline
+                                    tint = if (star <= viewModel.newReviewRating) Color(0xFFF59E0B) else MaterialTheme.colorScheme.outline
                                 )
                             }
                         }
                     }
 
                     OutlinedTextField(
-                        value = newReviewComment,
-                        onValueChange = { newReviewComment = it },
+                        value = viewModel.newReviewComment,
+                        onValueChange = { viewModel.newReviewComment = it },
                         label = { Text("Review / Cooking tip") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 3
@@ -469,23 +485,14 @@ fun RecipeDetailScreenView(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newReviewAuthor.isNotBlank() && newReviewComment.isNotBlank()) {
-                            reviewList = reviewList + Review(
-                                author = newReviewAuthor.trim(),
-                                rating = newReviewRating,
-                                comment = newReviewComment.trim()
-                            )
-                            newReviewAuthor = ""
-                            newReviewComment = ""
-                            isReviewDialogOpen = false
-                        }
+                        viewModel.addReview()
                     }
                 ) {
                     Text("Submit")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { isReviewDialogOpen = false }) {
+                TextButton(onClick = { viewModel.isReviewDialogOpen = false }) {
                     Text("Cancel")
                 }
             }
@@ -495,7 +502,7 @@ fun RecipeDetailScreenView(
 
 @Composable
 private fun MetricChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     subtitle: String,
     tint: Color = MaterialTheme.colorScheme.primary,
@@ -513,8 +520,16 @@ private fun MetricChip(
         ) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Column {
-                Text(text = label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
         }
     }
@@ -554,7 +569,10 @@ private fun ReviewItemRow(review: Review) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        HorizontalDivider(modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+        HorizontalDivider(
+            modifier = Modifier.padding(top = 8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        )
     }
 }
 
@@ -562,6 +580,6 @@ private fun ReviewItemRow(review: Review) {
 @Composable
 fun RecipeDetailScreenPreview() {
     ProiectMobileComputingTheme {
-        RecipeDetailScreenView(recipe = RecipeRepository.sampleRecipes[0])
+        RecipeDetailScreenView(recipeId = RecipeRepository.sampleRecipes[0].id)
     }
 }

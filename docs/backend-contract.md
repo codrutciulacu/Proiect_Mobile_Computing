@@ -87,11 +87,21 @@ cached recipe (#58); the sync maps that column to rows of this table.
 | `user_id` | `uuid` not null, default `auth.uid()` | – | who marked the favorite |
 | `recipe_id` | `text` not null | `RecipeEntity.id` | references `recipes(id)` on delete cascade |
 | `is_favorite` | `boolean` not null | `isFavorite` | false = unmarked; kept as a row so the change syncs |
-| `updated_at` | `bigint` not null | – | epoch millis of the last mark/unmark, for last-write-wins |
+| `updated_at` | `bigint` not null | `favoriteUpdatedAt` | epoch millis of the last mark/unmark, for last-write-wins |
 
 Primary key `(user_id, recipe_id)`. Setting a favorite is idempotent ("set to
 true/false", never "toggle"), so a retried upload cannot flip it twice. A user may only add a
 favorite for a recipe they own or that is public (enforced by RLS, #51).
+
+**Sync (#59).** In Room the favorite has its own version and pending flag on the recipe row
+(`favorite_updated_at`, `favorite_pending`, Room version 4), separate from the recipe's
+`updated_at` / `pending_sync`. So marking a favorite does not upload the recipe again, and
+cannot win last-write-wins over an edit of the recipe made on another phone. The sync run
+uploads favorites after recipes and meals (the recipe must be on the server first), then
+downloads the user's favorites after the recipes. A downloaded favorite is written only if the
+local one has no change waiting for upload and the server's version is newer. Favorites of
+other users' public recipes sync the same way once those recipes are cached in Room
+(online catalog, not in M2).
 
 ### `profiles` (#65)
 

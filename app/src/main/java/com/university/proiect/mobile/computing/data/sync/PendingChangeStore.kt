@@ -23,6 +23,16 @@ data class PendingMeal(
 }
 
 /**
+ * A favorite mark (true) or unmark (false) waiting for upload (#59). [version] is the
+ * favorite's own version, not the recipe's.
+ */
+data class PendingFavorite(
+    val recipeId: String,
+    val isFavorite: Boolean,
+    val version: Long
+)
+
+/**
  * What the sync worker (#26, #27) needs from the local database: which changes are not
  * uploaded yet, and a way to record a successful upload.
  *
@@ -39,17 +49,23 @@ data class PendingMeal(
  */
 interface PendingChangeStore {
 
-    /** Recipes created, edited, favorited or deleted locally and not uploaded yet, oldest first. */
+    /** Recipes created, edited or deleted locally and not uploaded yet, oldest first. */
     suspend fun pendingRecipes(): List<PendingRecipe>
 
     /** Planned meals added, changed or removed locally and not uploaded yet, oldest first. */
     suspend fun pendingMeals(): List<PendingMeal>
+
+    /** Favorites marked or unmarked locally and not uploaded yet, oldest first (#59). */
+    suspend fun pendingFavorites(): List<PendingFavorite>
 
     /** @return false if the recipe changed after [version] was read (it stays pending). */
     suspend fun markRecipeSynced(id: String, version: Long): Boolean
 
     /** @return false if the meal changed after [version] was read (it stays pending). */
     suspend fun markMealSynced(id: String, version: Long): Boolean
+
+    /** @return false if the favorite changed after [version] was read (it stays pending). */
+    suspend fun markFavoriteSynced(recipeId: String, version: Long): Boolean
 
     /** Number of changes waiting for upload, e.g. for a "3 changes not synced" label (#56). */
     fun observePendingCount(): Flow<Int>

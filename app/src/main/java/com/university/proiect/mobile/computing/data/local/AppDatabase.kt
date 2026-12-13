@@ -6,10 +6,12 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.university.proiect.mobile.computing.data.local.dao.MealPlanDao
 import com.university.proiect.mobile.computing.data.local.dao.RecipeDao
+import com.university.proiect.mobile.computing.data.local.dao.ReviewDao
 import com.university.proiect.mobile.computing.data.local.dao.ShoppingListDao
 import com.university.proiect.mobile.computing.data.local.entity.IngredientEntity
 import com.university.proiect.mobile.computing.data.local.entity.PlannedMealEntity
 import com.university.proiect.mobile.computing.data.local.entity.RecipeEntity
+import com.university.proiect.mobile.computing.data.local.entity.ReviewEntity
 import com.university.proiect.mobile.computing.data.local.entity.ShoppingCheckEntity
 
 /**
@@ -23,7 +25,8 @@ import com.university.proiect.mobile.computing.data.local.entity.ShoppingCheckEn
         RecipeEntity::class,
         IngredientEntity::class,
         PlannedMealEntity::class,
-        ShoppingCheckEntity::class
+        ShoppingCheckEntity::class,
+        ReviewEntity::class
     ],
     version = AppDatabase.DATABASE_VERSION,
     exportSchema = true
@@ -33,9 +36,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun recipeDao(): RecipeDao
     abstract fun mealPlanDao(): MealPlanDao
     abstract fun shoppingListDao(): ShoppingListDao
+    abstract fun reviewDao(): ReviewDao
 
     companion object {
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 4
         const val DATABASE_NAME = "spoonful.db"
 
         @Volatile

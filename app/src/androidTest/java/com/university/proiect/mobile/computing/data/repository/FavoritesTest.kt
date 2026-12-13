@@ -89,9 +89,50 @@ class FavoritesTest {
 
         repository.setFavorite("1", true)
 
+        // Since #59 the favorite has its own pending flag and version; the recipe row's
+        // sync state is not touched, so the recipe is not uploaded again.
         val row = db.recipeDao().getById("1")!!.recipe
-        assertTrue(row.pendingSync)
-        assertEquals(7L, row.updatedAt)
+        assertTrue(row.favoritePending)
+        assertEquals(7L, row.favoriteUpdatedAt)
+        assertFalse(row.pendingSync)
+        assertEquals(0L, row.updatedAt)
+    }
+
+    @Test
+    fun downloadedFavoriteIsAppliedOnlyWhenNewerAndNothingIsPending() = runTest {
+        val dao = db.recipeDao()
+        repository.saveRecipe(recipe("1", "Pasta"))
+
+        // Marked on another phone: applied.
+        assertEquals(1, dao.applyDownloadedFavorite("1", isFavorite = true, serverVersion = 100))
+        assertTrue(dao.getById("1")!!.recipe.isFavorite)
+        // An older or equal copy is skipped.
+        assertEquals(0, dao.applyDownloadedFavorite("1", isFavorite = false, serverVersion = 100))
+
+        // A local tap that is not uploaded yet wins until it is uploaded.
+        repository.setFavorite("1", false) // version MAX(7, 101) = 101
+        assertEquals(0, dao.applyDownloadedFavorite("1", isFavorite = true, serverVersion = 500))
+        assertFalse(dao.getById("1")!!.recipe.isFavorite)
+
+        // A recipe that is not in Room is skipped.
+        assertEquals(0, dao.applyDownloadedFavorite("missing", isFavorite = true, serverVersion = 500))
+    }
+
+    @Test
+    fun serverCopyOfAFavoriteReplacesOnlyTheVersionThatWasUploaded() = runTest {
+        val dao = db.recipeDao()
+        repository.saveRecipe(recipe("1", "Pasta"))
+        repository.setFavorite("1", true) // version 7
+
+        // The user tapped again (version 8), so the server copy for version 7 is not applied.
+        repository.setFavorite("1", false)
+        assertEquals(0, dao.replaceFavoriteWithServerCopy("1", expectedLocalVersion = 7, isFavorite = true, serverVersion = 50))
+
+        assertEquals(1, dao.replaceFavoriteWithServerCopy("1", expectedLocalVersion = 8, isFavorite = true, serverVersion = 50))
+        val row = dao.getById("1")!!.recipe
+        assertTrue(row.isFavorite)
+        assertFalse(row.favoritePending)
+        assertEquals(50L, row.favoriteUpdatedAt)
     }
 
     @Test
