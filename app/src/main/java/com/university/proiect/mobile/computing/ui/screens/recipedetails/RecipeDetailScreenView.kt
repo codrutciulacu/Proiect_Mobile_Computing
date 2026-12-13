@@ -34,12 +34,39 @@ fun RecipeDetailScreenView(
     recipeId: String,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
+    onEditClick: (recipeId: String) -> Unit = {},
 ) {
 
     val viewModel = hiltViewModel<RecipeDetailViewModel, RecipeDetailViewModel.Factory>(
         key = recipeId,
     ) { factory -> factory.create(recipeId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // After a confirmed delete (#17) the recipe is gone, so leave its screen.
+    LaunchedEffect(viewModel.isDeleted) {
+        if (viewModel.isDeleted) onBackClick()
+    }
+
+    if (viewModel.isDeleteDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { viewModel.isDeleteDialogOpen = false },
+            title = { Text("Delete recipe?") },
+            text = {
+                Text(
+                    "\"${state.recipe?.title.orEmpty()}\" will be deleted. Meals planned with it are " +
+                        "removed from your meal plan and shopping list."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::deleteRecipe) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.isDeleteDialogOpen = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -48,7 +75,7 @@ fun RecipeDetailScreenView(
             TopAppBar(
                 title = {
                     Text(
-                        text = state.recipe?.title ?: "Lorem Ipsum",
+                        text = state.recipe?.title ?: "",
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         maxLines = 1
@@ -64,16 +91,33 @@ fun RecipeDetailScreenView(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            viewModel.onToggleFavorite()
+                    // No actions on a recipe that is not there (#15).
+                    if (state.recipe != null) {
+                        IconButton(
+                            onClick = {
+                                viewModel.onToggleFavorite()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (state.recipe?.isFavorite ?: false) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = "Favorite",
+                                tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    ) {
-                        Icon(
-                            imageVector = if (state.recipe?.isFavorite ?: false) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Favorite",
-                            tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        IconButton(onClick = { onEditClick(recipeId) }) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Edit recipe",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { viewModel.isDeleteDialogOpen = true }) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "Delete recipe",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(onClick = { /* Share recipe */ }) {
                         Icon(
@@ -89,6 +133,22 @@ fun RecipeDetailScreenView(
             )
         }
     ) { innerPadding ->
+        if (state.isLoading || state.isMissing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator()
+                } else {
+                    MissingRecipe(onBackClick = onBackClick)
+                }
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -154,7 +214,7 @@ fun RecipeDetailScreenView(
                     MetricChip(
                         icon = Icons.Default.Timer,
                         label = "${state.recipe?.prepTimeMinutes} min",
-                        subtitle = "Cook time"
+                        subtitle = "Prep time"
                     )
                     MetricChip(
                         icon = Icons.Default.LocalFireDepartment,
@@ -497,6 +557,33 @@ fun RecipeDetailScreenView(
                 }
             }
         )
+    }
+}
+
+/** Shown instead of the recipe when Room has no such recipe or it was deleted (#15). */
+@Composable
+private fun MissingRecipe(onBackClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            Icons.Default.SearchOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(48.dp)
+        )
+        Text(
+            text = "Recipe not found",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "This recipe was deleted or is no longer on this device.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(onClick = onBackClick) { Text("Back to recipes") }
     }
 }
 

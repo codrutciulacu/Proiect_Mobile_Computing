@@ -13,8 +13,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import com.university.proiect.mobile.computing.model.Recipe
+import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
 import com.university.proiect.mobile.computing.ui.screens.mealplanner.MealPlannerScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipedetails.RecipeDetailScreenView
+import com.university.proiect.mobile.computing.ui.screens.recipeform.RecipeFormScreenView
 import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
 import com.university.proiect.mobile.computing.ui.screens.shoppinglist.ShoppingListScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeScreenView
@@ -29,15 +31,39 @@ fun SpoonfulApp(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedRecipeForDetail by remember { mutableStateOf<Recipe?>(null) }
+    var isCreatingRecipe by remember { mutableStateOf(false) }
+    var editingRecipeId by remember { mutableStateOf<String?>(null) }
 
-    if (selectedRecipeForDetail != null) {
+    if (isCreatingRecipe) {
+        // Create-recipe form (#16); a saved recipe goes to Room and the user is back on Recipes.
+        BackHandler { isCreatingRecipe = false }
+        RecipeFormScreenView(
+            modifier = modifier,
+            onBackClick = { isCreatingRecipe = false },
+            onSaved = {
+                isCreatingRecipe = false
+                selectedTab = 1
+            }
+        )
+    } else if (editingRecipeId != null) {
+        // Edit form (#17), opened from the recipe detail; closing it goes back to the detail,
+        // which reads the recipe from Room and so already shows the change.
+        BackHandler { editingRecipeId = null }
+        RecipeFormScreenView(
+            recipeId = editingRecipeId,
+            modifier = modifier,
+            onBackClick = { editingRecipeId = null },
+            onSaved = { editingRecipeId = null }
+        )
+    } else if (selectedRecipeForDetail != null) {
         BackHandler {
             selectedRecipeForDetail = null
         }
         RecipeDetailScreenView(
             recipeId = selectedRecipeForDetail!!.id,
             modifier = modifier,
-            onBackClick = { selectedRecipeForDetail = null }
+            onBackClick = { selectedRecipeForDetail = null },
+            onEditClick = { id -> editingRecipeId = id }
         )
     } else {
         Scaffold(
@@ -62,6 +88,15 @@ fun SpoonfulApp(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
+            },
+            floatingActionButton = {
+                if (selectedTab == 1) {
+                    ExtendedFloatingActionButton(
+                        onClick = { isCreatingRecipe = true },
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        text = { Text("Add recipe") }
+                    )
+                }
             },
             bottomBar = {
                 NavigationBar {

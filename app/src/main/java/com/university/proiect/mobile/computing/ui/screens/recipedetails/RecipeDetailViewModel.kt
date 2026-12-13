@@ -22,7 +22,13 @@ import kotlin.collections.plus
 data class RecipeDetailUiState(
     val isLoading: Boolean = true,
     val recipe: Recipe? = null,
-)
+) {
+    /**
+     * Room has no such recipe, or it was deleted (#15): the id came from an old screen, or the
+     * recipe was deleted here or on another device while it was open. The screen says so.
+     */
+    val isMissing: Boolean get() = !isLoading && recipe == null
+}
 
 @HiltViewModel(assistedFactory = RecipeDetailViewModel.Factory::class)
 class RecipeDetailViewModel @AssistedInject constructor(
@@ -61,6 +67,25 @@ class RecipeDetailViewModel @AssistedInject constructor(
             newReviewComment = ""
             isReviewDialogOpen = false
         }
+    }
+
+    /** The "Delete recipe?" confirmation is open (#17). */
+    var isDeleteDialogOpen by mutableStateOf(false)
+
+    /** Set after a confirmed delete; the screen then closes. */
+    var isDeleted by mutableStateOf(false)
+        private set
+
+    /**
+     * Deletes the recipe after the user confirmed (#17). Soft delete in Room, marked for sync:
+     * the recipe disappears from every list at once, and its planned meals are hidden from the
+     * planner and the shopping list (they are removed with the recipe once the deletion is synced).
+     */
+    fun deleteRecipe() {
+        isDeleteDialogOpen = false
+        if (isDeleted) return
+        isDeleted = true
+        viewModelScope.launch { repository.deleteRecipe(recipeId) }
     }
 
     @AssistedFactory
