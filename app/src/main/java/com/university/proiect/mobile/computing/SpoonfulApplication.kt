@@ -17,6 +17,7 @@ import com.university.proiect.mobile.computing.data.repository.OfflineFirstRevie
 import com.university.proiect.mobile.computing.data.repository.ReviewRepository
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import dagger.hilt.android.HiltAndroidApp
 import com.university.proiect.mobile.computing.data.auth.RemoteRefresh
 import com.university.proiect.mobile.computing.data.remote.SupabaseMealPlanRemoteDataSource
 import com.university.proiect.mobile.computing.data.sync.PendingChangeUploader
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 /**
  * App-wide setup that must run once per process, before any screen needs data.
  */
+@HiltAndroidApp
 class SpoonfulApplication : Application() {
 
     /** Lives as long as the process; for work that must not be cancelled with a screen. */

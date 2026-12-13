@@ -27,7 +27,9 @@ import com.university.proiect.mobile.computing.ui.auth.LoadingScreen
 import com.university.proiect.mobile.computing.ui.auth.SignInScreen
 import com.university.proiect.mobile.computing.ui.screens.SpoonfulApp
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     // Created on first use, so a build without Supabase settings never touches the client.
