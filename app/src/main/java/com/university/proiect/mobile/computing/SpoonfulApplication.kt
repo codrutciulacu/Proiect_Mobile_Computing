@@ -28,6 +28,7 @@ import com.university.proiect.mobile.computing.data.sync.RoomDownloadedDataWrite
 import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
 import com.university.proiect.mobile.computing.data.sync.RoomServerCopyWriter
 import com.university.proiect.mobile.computing.data.sync.SyncRunner
+import com.university.proiect.mobile.computing.data.sync.SyncWorker
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -131,6 +132,9 @@ class SpoonfulApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // At app start (#28): uploads edits left from the last session. SyncRunner does
+        // nothing when no one is signed in, so this is safe before the sign-in check.
+        SyncWorker.enqueue(this)
         if (SupabaseProvider.isConfigured) {
             // After each sign-in (and at every start of a signed-in app): starter recipes for a
             // new account, or the user's data on a new phone (#78). Was a plain seed before.
@@ -145,6 +149,9 @@ class SpoonfulApplication : Application() {
                             // A convenience; the app still works with an empty database.
                             Log.e(TAG, "Account data setup failed", e)
                         }
+                        // After sign-in (#28): upload what was edited or seeded (the starter
+                        // recipes of a new account) and download the server data.
+                        SyncWorker.enqueue(this@SpoonfulApplication)
                     }
             }
         }
