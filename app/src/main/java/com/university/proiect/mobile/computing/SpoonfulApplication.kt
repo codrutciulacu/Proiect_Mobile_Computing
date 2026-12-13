@@ -14,12 +14,18 @@ import com.university.proiect.mobile.computing.data.remote.SupabaseProvider
 import com.university.proiect.mobile.computing.data.remote.SupabaseRecipeRemoteDataSource
 import com.university.proiect.mobile.computing.data.repository.localEpochDay
 import com.university.proiect.mobile.computing.data.seed.StarterRecipeSeeder
+import com.university.proiect.mobile.computing.data.auth.RemoteRefresh
+import com.university.proiect.mobile.computing.data.remote.SupabaseMealPlanRemoteDataSource
+import com.university.proiect.mobile.computing.data.sync.PendingChangeUploader
 import com.university.proiect.mobile.computing.data.sync.RoomPendingChangeStore
+import com.university.proiect.mobile.computing.data.sync.RoomServerCopyWriter
+import com.university.proiect.mobile.computing.data.sync.SyncRunner
 import io.github.jan.supabase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
@@ -47,6 +53,30 @@ class SpoonfulApplication : Application() {
         )
     }
 
+    // TODO(#25, Stefania): replace with the real download from Supabase into Room.
+    // Used after sign-in (AccountDataSetup) and after every upload (SyncRunner, #27).
+    private val remoteRefresh = RemoteRefresh { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+
+    /** One sync run (#27): upload the pending changes (#26), then [remoteRefresh]. Used by SyncWorker. */
+    val syncRunner: SyncRunner by lazy {
+        SyncRunner(
+            isSignedIn = {
+                SupabaseProvider.isConfigured &&
+                    authRepository.authState.first { it !is AuthState.Loading } is AuthState.SignedIn
+            },
+            // Built only when a run needs it, so a missing Supabase config cannot crash the app.
+            upload = {
+                PendingChangeUploader(
+                    store = RoomPendingChangeStore(database.recipeDao(), database.mealPlanDao()),
+                    recipes = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
+                    meals = SupabaseMealPlanRemoteDataSource(SupabaseProvider.client),
+                    serverCopies = RoomServerCopyWriter(database.recipeDao(), database.mealPlanDao())
+                ).uploadAll()
+            },
+            refresh = remoteRefresh
+        )
+    }
+
     val accountDataSetup: AccountDataSetup by lazy {
         AccountDataSetup(
             lastUser = SharedPrefsLastUserStore(this),
@@ -54,8 +84,7 @@ class SpoonfulApplication : Application() {
             hasLocalRecipes = { database.recipeDao().count() > 0 },
             recipeRemote = SupabaseRecipeRemoteDataSource(SupabaseProvider.client),
             seedStarterRecipes = { StarterRecipeSeeder(database.recipeDao()).seedIfEmpty() },
-            // Placeholder until the refresh into Room exists (#25, Local Persistence).
-            remoteRefresh = { Log.w(TAG, "Download into Room is not implemented yet (#25)") }
+            remoteRefresh = remoteRefresh
         )
     }
 
