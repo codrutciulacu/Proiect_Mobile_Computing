@@ -15,6 +15,7 @@ class RemoteErrorsTest {
         assertEquals(RemoteError.Forbidden, remoteErrorFor(401, "42501"))
         assertEquals(RemoteError.MissingReference, remoteErrorFor(409, "23503"))
         assertEquals(RemoteError.Conflict, remoteErrorFor(409, "23505"))
+        assertEquals(RemoteError.InvalidData, remoteErrorFor(400, "23514"))
     }
 
     @Test
@@ -34,6 +35,9 @@ class RemoteErrorsTest {
         assertFalse(RemoteError.Forbidden.isRetryable)
         assertFalse(RemoteError.Conflict.isRetryable)
         assertFalse(RemoteError.Unknown("x").isRetryable)
+        assertFalse(RemoteError.RecipeUnavailable.isRetryable)
+        assertFalse(RemoteError.ReviewNotFound.isRetryable)
+        assertFalse(RemoteError.InvalidData.isRetryable)
     }
 
     @Test
@@ -48,6 +52,14 @@ class RemoteErrorsTest {
         assertEquals(
             RemoteResult.Failure(RemoteError.NoNetwork),
             remoteCall<Int> { throw IOException("offline") }
+        )
+    }
+
+    @Test
+    fun failWithReturnsItsErrorUnchanged() = runTest {
+        assertEquals(
+            RemoteResult.Failure(RemoteError.RecipeUnavailable),
+            remoteCall<Int> { failWith(RemoteError.RecipeUnavailable) }
         )
     }
 

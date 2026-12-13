@@ -1,6 +1,7 @@
 # Backend and data contract
 
-Decisions for #21 (remote backend and data contract) and #65 (user identity and profile data).
+Decisions for #21 (remote backend and data contract), #65 (user identity and profile data)
+and #63 (recipe reviews).
 The tables themselves are created in #50 and protected in #51.
 
 ## 1. Remote backend and configuration
@@ -23,7 +24,7 @@ The tables themselves are created in #50 and protected in #51.
 
 Column names on the server are snake_case and match the Room columns where both exist.
 Room-only bookkeeping (`pending_sync`, the local ingredient id, shopping-list checks) never goes
-to the server. Reviews (#63) get their own table, defined in that issue.
+to the server. Reviews (#63) have their own table, [`reviews`](#reviews-63).
 
 ### `recipes`
 
@@ -97,10 +98,56 @@ favorite for a recipe they own or that is public (enforced by RLS, #51).
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | `uuid` primary key, references `auth.users(id)` on delete cascade | one row per user |
-| `display_name` | `text` null | shown next to reviews; no real name required |
+| `display_name` | `text` null, 1–50 characters | shown next to reviews; no real name required |
 
-The row is created by the app the first time the user sets a display name; until then reviews
-show a generic name.
+The row is created **by the server** when the account is created (trigger
+`create_profile_after_sign_up`, migration `0004`), with a generated name such as `Cook 4f2a9c`
+(`Cook ` + the first 6 characters of the user id). Accounts that existed before `0004` got one
+when it ran. A screen to change the name can come later; until then everyone has a generated
+name. The email is not used as a name: the part before `@` often holds the real name and would
+let other users guess the address.
+
+### `reviews` (#63)
+
+A review belongs to its author and points to a recipe. Reviews are **online-only**: they are
+written straight to Supabase (submitting needs internet, #64) and the phone keeps a cached copy
+of the last list it read (#62). So they have no pending queue, no last-write-wins and no
+`is_deleted`.
+
+| Column | Type | Room / domain | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` primary key | `RemoteReview.id` | UUID generated on the phone, so a retried submit cannot create a second review |
+| `recipe_id` | `text` not null | `RemoteReview.recipeId` | references `recipes(id)` on delete cascade |
+| `author_id` | `uuid` not null, default `auth.uid()` | `RemoteReview.authorId` | references `profiles(id)` on delete cascade, so the author's name comes in the same request (`*, author:profiles(display_name)`); the app never sends it |
+| `rating` | `smallint` not null, 1–5 | `Review.rating` | same rule as the domain `Review` |
+| `comment` | `text` not null, 1–1000 characters (trimmed) | `Review.comment` | |
+| `created_at` | `bigint` not null | `RemoteReview.createdAt` | epoch millis, **set by the server** (trigger `reviews_set_times`), so the order does not depend on the phone's clock and a review cannot be back-dated |
+| `updated_at` | `bigint` not null | `RemoteReview.updatedAt` | set by the server on every edit; `updated_at > created_at` means "edited" |
+
+Unique `(recipe_id, author_id)`: **one review per user per recipe**.
+
+Who can do what (RLS + column grants in `0004_reviews.sql`, tested in `supabase/tests/rls_tests.sql`):
+
+| Action | Allowed when |
+| --- | --- |
+| Read | the recipe is the user's own or public; the author always sees their own reviews |
+| Add | the recipe is public, not deleted and **not the user's own** (no rating your own recipe); the app sends only `id`, `recipe_id`, `rating`, `comment` |
+| Edit | only the author, only `rating` and `comment`, and only while the recipe is still public and not deleted |
+| Delete | only the author, at any time; the row is removed for good |
+
+Delete is a **hard delete** on purpose, unlike recipes: reviews are not synced from a pending
+queue, and the cache (#62) replaces the whole list of a recipe on every refresh, so a deleted
+review disappears from other phones anyway. It also lets the user write a new review later.
+
+The recipe's own `rating` column is **not** changed by reviews: the average is computed in the
+app from the review list (#64). Updating it on the server would change another user's recipe
+and its `updated_at`, which would break last-write-wins for that recipe.
+
+In the app (`data/remote/`): `ReviewRemoteDataSource` with `fetchReviews(recipeId)` (newest
+first), `submitReview`, `updateReview` and `deleteReview`. Errors are typed in `RemoteError`:
+`RecipeUnavailable` (missing, deleted or not visible recipe), `Forbidden` (own recipe, or not the
+author), `Conflict` (already reviewed), `ReviewNotFound`, `InvalidData`, plus the network ones.
+`RemoteReview` maps to the domain `Review`; a review without a name shows `Anonymous cook`.
 
 ## 4. Rules
 
@@ -127,19 +174,21 @@ users.
 - **Sign out** clears the local database and the pending changes of that user, then shows the
   sign-in screen.
 - **Stored on the server:** the account email (only in Supabase Auth, needed to sign in), recipes,
-  meal plan, favorites, profile `display_name`.
+  meal plan, favorites, reviews, profile `display_name` (generated, not the real name).
   **Kept only on the phone:** shopping-list checks, ingredient-recognition photos (#61).
   No phone number or real name is collected.
 - What it needs: a sign-in screen (create account, sign in, sign out) and email confirmation
   enabled in Supabase. No table changes: every row is already keyed by the user id.
 
 ### Deletion
-Deletes are **soft**: the row stays with `is_deleted = true` and a new `updated_at`, so the
+Deletes of recipes, ingredients, meal-plan entries and favorites are **soft**: the row stays with `is_deleted = true` and a new `updated_at`, so the
 deletion syncs like any other change and other devices learn about it.
 
 Future improvement (not in M2): a scheduled cleanup that removes rows deleted more than 15 days
 ago. A phone that stays offline longer than that would miss the deletion, so it would need a full
 refresh instead of a "changed since" sync.
+
+Reviews are the exception: they are deleted for good (see [`reviews`](#reviews-63)).
 
 ### Conflict policy
 - **Last write wins** by `updated_at`: when the phone and the server both changed a row, the
@@ -165,3 +214,8 @@ refresh instead of a "changed since" sync.
 | Favorites | separate `favorites` table per user, `is_favorite` flag | `is_favorite` column on the recipe | a recipe column would let only the owner favorite it, and one user's favorite would show for everyone; a per-user table works for own and public recipes and keeps unmarking syncable |
 | Identity | required email + password sign-in (Supabase Auth), session kept on the phone, + `profiles` | anonymous sign-in with a later email upgrade; no auth | every row belongs to a real account, so access control and tracking per account stay simple and the data follows the user to a reinstall or another phone; after the first sign-in the app works offline. Agreed in the review of PR #76. Cost: the first launch needs internet, and the email is stored in Supabase Auth |
 | API key | publishable key | legacy anon key | legacy keys are retired in early 2027 |
+| Reviews (#63) | own `reviews` table, online-only, one per user per recipe, only on public recipes of others; the author can edit and delete | reviews synced through the pending queue; several reviews per user | issue #64 already says submitting needs internet, so a queue adds work without benefit; rating your own recipe makes no sense |
+| Deleting a review | hard delete | soft delete (`is_deleted`) | reviews have no "changed since" sync: the cache reloads the whole list of a recipe, so a soft-deleted row would never be read; the user can review again afterwards |
+| Review dates | set by the server | set by the phone | fair order and no back-dating; reviews do not need the phone's clock for last-write-wins |
+| Author name | profile created by a trigger with a generated name (`Cook 4f2a9c`) | part of the email before `@`; a name typed by the user at sign-up | nothing personal is shown and every review has a name without a new screen. Cost: names are not friendly until a screen to change them exists |
+| Average rating | computed in the app from the reviews | trigger that updates `recipes.rating` | a trigger would change another user's recipe and its version (last-write-wins) |
