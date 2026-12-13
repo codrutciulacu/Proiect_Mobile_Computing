@@ -3,6 +3,7 @@ package com.university.proiect.mobile.computing.di
 import android.content.Context
 import com.university.proiect.mobile.computing.data.local.AppDatabase
 import com.university.proiect.mobile.computing.data.local.dao.RecipeDao
+import com.university.proiect.mobile.computing.data.local.dao.ShoppingListDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -19,4 +20,6 @@ object DatabaseModule {
         AppDatabase.getInstance(context)
 
     @Provides fun provideRecipeDao(db: AppDatabase): RecipeDao = db.recipeDao()
+
+    @Provides fun provideShoppingListDao(db: AppDatabase): ShoppingListDao = db.shoppingListDao()
 }
