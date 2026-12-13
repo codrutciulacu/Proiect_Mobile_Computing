@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** What the shopping-list screen shows for one week. */
 data class ShoppingListUiState(
@@ -32,6 +33,7 @@ data class ShoppingListUiState(
  * when a meal is planned, moved or removed, or a planned recipe is edited.
  *
  * Starts at the current week; [previousWeek] and [nextWeek] move one week at a time.
+ * Items can be checked off while shopping (#60); the checks are stored on the device.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -58,6 +60,21 @@ class ShoppingListViewModel(
 
     fun nextWeek() {
         weekStart.value += 7
+    }
+
+    /**
+     * Checks or unchecks [item] (#60). Saved in Room for the week the list on screen belongs to,
+     * so it survives a restart and the list updates by itself.
+     */
+    fun setChecked(item: ShoppingListItem, checked: Boolean) {
+        val shown = uiState.value
+        viewModelScope.launch { repository.setChecked(shown.weekStart, shown.weekEnd, item, checked) }
+    }
+
+    /** Unchecks every item of the week on screen (#60). */
+    fun clearChecked() {
+        val shown = uiState.value
+        viewModelScope.launch { repository.clearChecked(shown.weekStart, shown.weekEnd) }
     }
 
     companion object {

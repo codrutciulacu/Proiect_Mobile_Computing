@@ -111,6 +111,32 @@ class ShoppingListViewModelTest {
     }
 
     @Test
+    fun checkingAnItemSavesItForTheWeekOnScreen() = runTest {
+        val rice = item("rice")
+        repository.weeks.value = mapOf(monday + 7 to listOf(rice))
+        val viewModel = ShoppingListViewModel(repository, today = { monday })
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        viewModel.nextWeek()
+
+        viewModel.setChecked(rice, true)
+        viewModel.setChecked(rice, false)
+
+        assertEquals(listOf(Triple(monday + 7, "rice", true), Triple(monday + 7, "rice", false)), repository.checks)
+    }
+
+    @Test
+    fun clearCheckedClearsOnlyTheWeekOnScreen() = runTest {
+        repository.weeks.value = mapOf(monday to listOf(item("spaghetti", checked = true), item("garlic")))
+        val viewModel = ShoppingListViewModel(repository, today = { monday })
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        assertEquals(1, viewModel.uiState.value.checkedCount)
+
+        viewModel.clearChecked()
+
+        assertEquals(listOf(monday), repository.cleared)
+    }
+
+    @Test
     fun weekRangeAndAmountTexts() {
         assertEquals("7 Dec – 13 Dec", formatWeekRange(monday, Locale.UK))
         assertEquals("28 Dec – 3 Jan", formatWeekRange(monday + 21, Locale.UK))

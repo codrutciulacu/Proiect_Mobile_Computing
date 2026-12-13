@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -25,7 +26,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
-/** The shopping list of the planned meals (#20), one week at a time. */
+/** The shopping list of the planned meals (#20), one week at a time, with check-off (#60). */
 @Composable
 fun ShoppingListScreenView(
     modifier: Modifier = Modifier,
@@ -36,6 +37,8 @@ fun ShoppingListScreenView(
         state = state,
         onPreviousWeek = viewModel::previousWeek,
         onNextWeek = viewModel::nextWeek,
+        onCheckedChange = viewModel::setChecked,
+        onClearChecked = viewModel::clearChecked,
         modifier = modifier
     )
 }
@@ -46,6 +49,8 @@ fun ShoppingListContent(
     state: ShoppingListUiState,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit,
+    onCheckedChange: (ShoppingListItem, Boolean) -> Unit,
+    onClearChecked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -75,11 +80,20 @@ fun ShoppingListContent(
                 )
             }
             else -> {
-                Text(
-                    text = "Shopping Items (${state.items.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Shopping Items (${state.checkedCount}/${state.items.size} checked)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (state.checkedCount > 0) {
+                        TextButton(onClick = onClearChecked) { Text("Clear checked") }
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -87,7 +101,7 @@ fun ShoppingListContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(state.items, key = { it.key }) { item ->
-                        ShoppingRowItem(item = item)
+                        ShoppingRowItem(item = item, onCheckedChange = { checked -> onCheckedChange(item, checked) })
                     }
                 }
             }
@@ -149,24 +163,33 @@ private fun WeekSelector(label: String, onPreviousWeek: () -> Unit, onNextWeek: 
 }
 
 @Composable
-private fun ShoppingRowItem(item: ShoppingListItem) {
+private fun ShoppingRowItem(item: ShoppingListItem, onCheckedChange: (Boolean) -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = amountText(item),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.outline
-            )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Checkbox(checked = item.isChecked, onCheckedChange = onCheckedChange)
+            Column {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                    color = if (item.isChecked) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = amountText(item),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
         }
     }
 }
@@ -195,11 +218,13 @@ fun ShoppingListPreview() {
                 isLoading = false,
                 items = listOf(
                     ShoppingListItem("spaghetti", "Spaghetti", listOf(Quantity(500.0, "g")), false, setOf("a", "b")),
-                    ShoppingListItem("parsley", "Fresh parsley", emptyList(), true, setOf("a"))
+                    ShoppingListItem("parsley", "Fresh parsley", emptyList(), true, setOf("a"), isChecked = true)
                 )
             ),
             onPreviousWeek = {},
-            onNextWeek = {}
+            onNextWeek = {},
+            onCheckedChange = { _, _ -> },
+            onClearChecked = {}
         )
     }
 }
