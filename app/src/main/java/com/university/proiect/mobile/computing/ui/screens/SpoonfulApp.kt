@@ -14,6 +14,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.sp
 import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.screens.favorites.FavoritesScreenView
+import com.university.proiect.mobile.computing.ui.screens.recipeform.RecipeFormScreenView
 import com.university.proiect.mobile.computing.ui.screens.recipelist.RecipeScreenView
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
@@ -26,8 +27,20 @@ fun SpoonfulApp(
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedRecipeForDetail by remember { mutableStateOf<Recipe?>(null) }
+    var isCreatingRecipe by remember { mutableStateOf(false) }
 
-    if (selectedRecipeForDetail != null) {
+    if (isCreatingRecipe) {
+        // Create-recipe form (#16); a saved recipe goes to Room and the user is back on Recipes.
+        BackHandler { isCreatingRecipe = false }
+        RecipeFormScreenView(
+            modifier = modifier,
+            onBackClick = { isCreatingRecipe = false },
+            onSaved = {
+                isCreatingRecipe = false
+                selectedTab = 1
+            }
+        )
+    } else if (selectedRecipeForDetail != null) {
         BackHandler {
             selectedRecipeForDetail = null
         }
@@ -59,6 +72,15 @@ fun SpoonfulApp(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
                 )
+            },
+            floatingActionButton = {
+                if (selectedTab == 1) {
+                    ExtendedFloatingActionButton(
+                        onClick = { isCreatingRecipe = true },
+                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                        text = { Text("Add recipe") }
+                    )
+                }
             },
             bottomBar = {
                 NavigationBar {
