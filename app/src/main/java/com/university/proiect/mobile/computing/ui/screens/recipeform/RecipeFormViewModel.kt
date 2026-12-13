@@ -3,18 +3,28 @@ package com.university.proiect.mobile.computing.ui.screens.recipeform
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.university.proiect.mobile.computing.data.repository.RecipeRepository
+import com.university.proiect.mobile.computing.model.Recipe
 import com.university.proiect.mobile.computing.ui.stateInUi
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What the recipe form shows. */
 data class RecipeFormUiState(
     val form: RecipeForm = RecipeForm(),
+    /** True when an existing recipe is edited (#17), false for a new one (#16). */
+    val isEditing: Boolean = false,
+    /** True while the recipe to edit is read from Room. */
+    val isLoading: Boolean = false,
+    /** The recipe to edit no longer exists (e.g. deleted meanwhile); the screen says so. */
+    val recipeNotFound: Boolean = false,
     /** False until the first "Save" tap, so an empty new form does not start full of errors. */
     val showErrors: Boolean = false,
     val isSaving: Boolean = false,
@@ -30,21 +40,43 @@ data class RecipeFormUiState(
 }
 
 /**
- * Create-recipe form (#16): title, prep time, calories, category, ingredient rows that can be
- * added, edited and removed, and the steps. Saving validates first ([RecipeFormRules]); a valid
- * recipe is written to Room through [RecipeRepository.saveRecipe], which marks it for sync.
+ * Recipe form: creates a recipe (#16) when [recipeId] is null, otherwise edits that recipe (#17).
+ *
+ * Title, prep time, calories, category, ingredient rows that can be added, edited and removed,
+ * and the steps. Saving validates first ([RecipeFormRules]); a valid recipe is written to Room
+ * through [RecipeRepository.saveRecipe], which marks it for sync. An edit keeps the recipe's id,
+ * so every screen reading it from Room shows the change at once.
  */
-@HiltViewModel
-class RecipeFormViewModel @Inject constructor(
+@HiltViewModel(assistedFactory = RecipeFormViewModel.Factory::class)
+class RecipeFormViewModel @AssistedInject constructor(
+    @Assisted private val recipeId: String?,
     private val repository: RecipeRepository
 ) : ViewModel() {
 
-    private val state = MutableStateFlow(RecipeFormUiState())
+    private val state = MutableStateFlow(RecipeFormUiState(isEditing = recipeId != null, isLoading = recipeId != null))
     private var nextRowId = 1L // row 0 is the empty row of a new form
+
+    /** The recipe as it was before editing; keeps what the form does not show. */
+    private var original: Recipe? = null
 
     val uiState: StateFlow<RecipeFormUiState> = combine(state, repository.observeCategories()) { s, categories ->
         s.copy(categories = categories)
-    }.stateInUi(viewModelScope, RecipeFormUiState())
+    }.stateInUi(viewModelScope, state.value)
+
+    init {
+        if (recipeId != null) viewModelScope.launch { load(recipeId) }
+    }
+
+    private suspend fun load(id: String) {
+        val recipe = repository.observeRecipe(id).first()
+        original = recipe
+        if (recipe == null) {
+            state.update { it.copy(isLoading = false, recipeNotFound = true) }
+            return
+        }
+        nextRowId = recipe.ingredients.size.toLong()
+        state.update { it.copy(isLoading = false, form = RecipeFormRules.formOf(recipe)) }
+    }
 
     private fun editForm(change: (RecipeForm) -> RecipeForm) = state.update { it.copy(form = change(it.form)) }
 
@@ -69,16 +101,22 @@ class RecipeFormViewModel @Inject constructor(
     /** Validates and saves. Shows the errors instead when something is missing or wrong. */
     fun save() {
         val current = state.value
-        if (current.isSaving || current.savedRecipeId != null) return
+        if (current.isLoading || current.recipeNotFound || current.isSaving || current.savedRecipeId != null) return
         if (!current.errors.isValid) {
             state.update { it.copy(showErrors = true) }
             return
         }
         state.update { it.copy(isSaving = true) }
         viewModelScope.launch {
-            val id = repository.newRecipeId()
-            repository.saveRecipe(RecipeFormRules.toRecipe(current.form, id))
+            val id = recipeId ?: repository.newRecipeId()
+            repository.saveRecipe(RecipeFormRules.toRecipe(current.form, id, base = original))
             state.update { it.copy(isSaving = false, savedRecipeId = id) }
         }
+    }
+
+    @AssistedFactory
+    interface Factory {
+        /** [recipeId] null opens an empty form for a new recipe. */
+        fun create(recipeId: String?): RecipeFormViewModel
     }
 }

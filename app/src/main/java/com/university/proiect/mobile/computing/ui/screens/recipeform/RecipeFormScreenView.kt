@@ -22,14 +22,20 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.university.proiect.mobile.computing.ui.theme.ProiectMobileComputingTheme
 
-/** Create-recipe form (#16). Calls [onSaved] once the recipe is saved in Room. */
+/**
+ * Recipe form: a new recipe (#16) when [recipeId] is null, otherwise editing that recipe (#17).
+ * Calls [onSaved] once the recipe is saved in Room.
+ */
 @Composable
 fun RecipeFormScreenView(
     onBackClick: () -> Unit,
     onSaved: (recipeId: String) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: RecipeFormViewModel = hiltViewModel()
+    recipeId: String? = null
 ) {
+    val viewModel = hiltViewModel<RecipeFormViewModel, RecipeFormViewModel.Factory>(
+        key = recipeId ?: "new-recipe"
+    ) { factory -> factory.create(recipeId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.savedRecipeId) {
@@ -82,7 +88,7 @@ fun RecipeFormContent(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("New Recipe", fontWeight = FontWeight.Bold) },
+                title = { Text(if (state.isEditing) "Edit Recipe" else "New Recipe", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = actions.onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -91,6 +97,26 @@ fun RecipeFormContent(
             )
         }
     ) { innerPadding ->
+        if (state.isLoading || state.recipeNotFound) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator()
+                } else {
+                    Text(
+                        "This recipe no longer exists, so it cannot be edited.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -200,7 +226,13 @@ fun RecipeFormContent(
                 enabled = !state.isSaving,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (state.isSaving) "Saving..." else "Save recipe")
+                Text(
+                    when {
+                        state.isSaving -> "Saving..."
+                        state.isEditing -> "Save changes"
+                        else -> "Save recipe"
+                    }
+                )
             }
         }
     }

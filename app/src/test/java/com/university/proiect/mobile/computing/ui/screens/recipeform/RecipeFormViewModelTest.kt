@@ -1,14 +1,11 @@
 package com.university.proiect.mobile.computing.ui.screens.recipeform
 
-import com.university.proiect.mobile.computing.data.repository.RecipeFilter
-import com.university.proiect.mobile.computing.data.repository.RecipeRepository
 import com.university.proiect.mobile.computing.model.Recipe
+import com.university.proiect.mobile.computing.testing.FakeRecipeRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -24,49 +21,41 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecipeFormViewModelTest {
 
-    private class FakeRepository : RecipeRepository {
-        val saved = mutableListOf<Recipe>()
-        val categories = MutableStateFlow(listOf("Breakfast", "Lunch"))
-        private var ids = 0
-
-        override fun newRecipeId() = "new-${++ids}"
-        override suspend fun saveRecipe(recipe: Recipe) { saved += recipe }
-        override fun observeCategories(): Flow<List<String>> = categories
-
-        override fun observeRecipes(): Flow<List<Recipe>> = emptyFlow()
-        override fun observeRecipe(id: String): Flow<Recipe?> = emptyFlow()
-        override fun searchRecipes(filter: RecipeFilter): Flow<List<Recipe>> = emptyFlow()
-        override fun observeSearch(filters: Flow<RecipeFilter>): Flow<List<Recipe>> = emptyFlow()
-        override fun observeFavorites(): Flow<List<Recipe>> = emptyFlow()
-        override suspend fun setFavorite(id: String, isFavorite: Boolean) = false
-        override suspend fun deleteRecipe(id: String) = Unit
-    }
-
-    private val repository = FakeRepository()
+    private val soup = Recipe(
+        id = "soup", title = "Tomato soup", prepTimeMinutes = 25, calories = 300,
+        ingredients = listOf("500 g tomatoes", "Salt"), steps = listOf("Chop.", "Simmer."),
+        isFavorite = true, category = "Lunch", rating = 4.5
+    )
+    private val repository = FakeRecipeRepository(listOf(soup))
     private lateinit var viewModel: RecipeFormViewModel
 
     @Before
-    fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = RecipeFormViewModel(repository)
-    }
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
     @After
     fun tearDown() = Dispatchers.resetMain()
 
+    private fun TestScope.open(recipeId: String? = null) {
+        viewModel = RecipeFormViewModel(recipeId, repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+    }
+
     private fun state() = viewModel.uiState.value
 
     private fun fillValidForm() {
-        viewModel.onTitleChange("Tomato soup")
+        viewModel.onTitleChange("Pea soup")
         viewModel.onPrepTimeChange("25")
         viewModel.onCategoryChange("Lunch")
-        viewModel.onIngredientChange(0, "500 g tomatoes")
-        viewModel.onInstructionsChange("Chop.\nSimmer.")
+        viewModel.onIngredientChange(0, "500 g peas")
+        viewModel.onInstructionsChange("Cook.\nBlend.")
     }
+
+    // ---------- New recipe (#16) ----------
 
     @Test
     fun newFormShowsNoErrorsUntilTheFirstSave() = runTest {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        open()
+        assertFalse(state().isEditing)
         assertTrue(state().visibleErrors.isValid)
 
         viewModel.save()
@@ -77,7 +66,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun validFormIsSavedOnceWithANewId() = runTest {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        open()
         fillValidForm()
 
         viewModel.save()
@@ -85,14 +74,14 @@ class RecipeFormViewModelTest {
 
         assertEquals(1, repository.saved.size)
         assertEquals("new-1", repository.saved.single().id)
-        assertEquals("Tomato soup", repository.saved.single().title)
+        assertEquals("Pea soup", repository.saved.single().title)
         assertEquals("new-1", state().savedRecipeId)
         assertFalse(state().isSaving)
     }
 
     @Test
     fun ingredientRowsCanBeAddedEditedAndRemoved() = runTest {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        open()
         viewModel.onIngredientChange(0, "Rice")
         viewModel.addIngredient()
         val second = state().form.ingredients.last().id
@@ -110,7 +99,7 @@ class RecipeFormViewModelTest {
 
     @Test
     fun errorsDisappearAsTheUserFixesTheFields() = runTest {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        open()
         viewModel.save()
         assertEquals("Enter a title", state().visibleErrors.title)
 
@@ -121,8 +110,50 @@ class RecipeFormViewModelTest {
 
     @Test
     fun existingCategoriesAreOffered() = runTest {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        open()
 
         assertEquals(listOf("Breakfast", "Lunch"), state().categories)
+    }
+
+    // ---------- Edit (#17) ----------
+
+    @Test
+    fun editFormStartsFilledWithTheRecipe() = runTest {
+        open("soup")
+
+        assertTrue(state().isEditing)
+        assertFalse(state().isLoading)
+        assertEquals("Tomato soup", state().form.title)
+        assertEquals("25", state().form.prepTimeMinutes)
+        assertEquals("300", state().form.calories)
+        assertEquals(listOf("500 g tomatoes", "Salt"), state().form.ingredients.map { it.text })
+        assertEquals("Chop.\nSimmer.", state().form.instructions)
+    }
+
+    @Test
+    fun savingAnEditKeepsTheIdFavoriteAndRating() = runTest {
+        open("soup")
+        viewModel.onTitleChange("Roasted tomato soup")
+        viewModel.addIngredient()
+        viewModel.onIngredientChange(state().form.ingredients.last().id, "Basil")
+
+        viewModel.save()
+
+        val saved = repository.saved.single()
+        assertEquals("soup", saved.id) // same row in Room, so every screen shows the change
+        assertEquals("Roasted tomato soup", saved.title)
+        assertEquals(listOf("500 g tomatoes", "Salt", "Basil"), saved.ingredients)
+        assertTrue(saved.isFavorite)
+        assertEquals(4.5, saved.rating, 0.0)
+        assertEquals("soup", state().savedRecipeId)
+    }
+
+    @Test
+    fun editOfARecipeThatNoLongerExistsSaysSoAndSavesNothing() = runTest {
+        open("gone")
+
+        assertTrue(state().recipeNotFound)
+        viewModel.save()
+        assertTrue(repository.saved.isEmpty())
     }
 }

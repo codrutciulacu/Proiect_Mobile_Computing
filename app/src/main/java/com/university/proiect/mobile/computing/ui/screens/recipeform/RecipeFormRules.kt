@@ -72,14 +72,32 @@ object RecipeFormRules {
         instructions = if (form.steps.isEmpty()) "Add at least one step, one per line" else null
     )
 
-    /** The recipe to save. Call only when [validate] found no error. */
-    fun toRecipe(form: RecipeForm, id: String): Recipe = Recipe(
-        id = id,
-        title = form.title.trim(),
-        prepTimeMinutes = form.prepTimeMinutes.trim().toInt(),
-        calories = form.calories.trim().toIntOrNull() ?: 0,
-        ingredients = form.filledIngredients,
-        steps = form.steps,
-        category = form.category.trim()
+    /**
+     * The recipe to save. Call only when [validate] found no error.
+     *
+     * When editing (#17), [base] is the recipe as it was: what the form does not show (rating,
+     * favorite) is kept from it.
+     */
+    fun toRecipe(form: RecipeForm, id: String, base: Recipe? = null): Recipe {
+        val edited = Recipe(
+            id = id,
+            title = form.title.trim(),
+            prepTimeMinutes = form.prepTimeMinutes.trim().toInt(),
+            calories = form.calories.trim().toIntOrNull() ?: 0,
+            ingredients = form.filledIngredients,
+            steps = form.steps,
+            category = form.category.trim()
+        )
+        return base?.let { edited.copy(isFavorite = it.isFavorite, rating = it.rating, reviews = it.reviews) } ?: edited
+    }
+
+    /** The form filled with an existing recipe, for editing (#17). Rows get ids 0, 1, 2… */
+    fun formOf(recipe: Recipe): RecipeForm = RecipeForm(
+        title = recipe.title,
+        prepTimeMinutes = recipe.prepTimeMinutes.toString(),
+        calories = recipe.calories.toString(),
+        category = recipe.category,
+        ingredients = recipe.ingredients.mapIndexed { index, text -> IngredientRow(index.toLong(), text) },
+        instructions = recipe.steps.joinToString("\n")
     )
 }

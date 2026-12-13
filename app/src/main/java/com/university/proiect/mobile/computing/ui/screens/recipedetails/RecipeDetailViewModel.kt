@@ -63,6 +63,25 @@ class RecipeDetailViewModel @AssistedInject constructor(
         }
     }
 
+    /** The "Delete recipe?" confirmation is open (#17). */
+    var isDeleteDialogOpen by mutableStateOf(false)
+
+    /** Set after a confirmed delete; the screen then closes. */
+    var isDeleted by mutableStateOf(false)
+        private set
+
+    /**
+     * Deletes the recipe after the user confirmed (#17). Soft delete in Room, marked for sync:
+     * the recipe disappears from every list at once, and its planned meals are hidden from the
+     * planner and the shopping list (they are removed with the recipe once the deletion is synced).
+     */
+    fun deleteRecipe() {
+        isDeleteDialogOpen = false
+        if (isDeleted) return
+        isDeleted = true
+        viewModelScope.launch { repository.deleteRecipe(recipeId) }
+    }
+
     @AssistedFactory
     interface Factory {
         fun create(recipeId: String): RecipeDetailViewModel

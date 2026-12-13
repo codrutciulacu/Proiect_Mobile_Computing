@@ -34,12 +34,39 @@ fun RecipeDetailScreenView(
     recipeId: String,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
+    onEditClick: (recipeId: String) -> Unit = {},
 ) {
 
     val viewModel = hiltViewModel<RecipeDetailViewModel, RecipeDetailViewModel.Factory>(
         key = recipeId,
     ) { factory -> factory.create(recipeId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // After a confirmed delete (#17) the recipe is gone, so leave its screen.
+    LaunchedEffect(viewModel.isDeleted) {
+        if (viewModel.isDeleted) onBackClick()
+    }
+
+    if (viewModel.isDeleteDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { viewModel.isDeleteDialogOpen = false },
+            title = { Text("Delete recipe?") },
+            text = {
+                Text(
+                    "\"${state.recipe?.title.orEmpty()}\" will be deleted. Meals planned with it are " +
+                        "removed from your meal plan and shopping list."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::deleteRecipe) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.isDeleteDialogOpen = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -74,6 +101,22 @@ fun RecipeDetailScreenView(
                             contentDescription = "Favorite",
                             tint = if (state.recipe?.isFavorite ?: false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (state.recipe != null) {
+                        IconButton(onClick = { onEditClick(recipeId) }) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Edit recipe",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { viewModel.isDeleteDialogOpen = true }) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "Delete recipe",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     IconButton(onClick = { /* Share recipe */ }) {
                         Icon(

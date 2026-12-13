@@ -29,6 +29,7 @@ fun SpoonfulApp(
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedRecipeForDetail by remember { mutableStateOf<Recipe?>(null) }
     var isCreatingRecipe by remember { mutableStateOf(false) }
+    var editingRecipeId by remember { mutableStateOf<String?>(null) }
 
     if (isCreatingRecipe) {
         // Create-recipe form (#16); a saved recipe goes to Room and the user is back on Recipes.
@@ -41,6 +42,16 @@ fun SpoonfulApp(
                 selectedTab = 1
             }
         )
+    } else if (editingRecipeId != null) {
+        // Edit form (#17), opened from the recipe detail; closing it goes back to the detail,
+        // which reads the recipe from Room and so already shows the change.
+        BackHandler { editingRecipeId = null }
+        RecipeFormScreenView(
+            recipeId = editingRecipeId,
+            modifier = modifier,
+            onBackClick = { editingRecipeId = null },
+            onSaved = { editingRecipeId = null }
+        )
     } else if (selectedRecipeForDetail != null) {
         BackHandler {
             selectedRecipeForDetail = null
@@ -48,7 +59,8 @@ fun SpoonfulApp(
         RecipeDetailScreenView(
             recipeId = selectedRecipeForDetail!!.id,
             modifier = modifier,
-            onBackClick = { selectedRecipeForDetail = null }
+            onBackClick = { selectedRecipeForDetail = null },
+            onEditClick = { id -> editingRecipeId = id }
         )
     } else {
         Scaffold(

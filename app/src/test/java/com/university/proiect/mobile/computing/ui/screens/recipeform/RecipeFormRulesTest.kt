@@ -87,4 +87,25 @@ class RecipeFormRulesTest {
         assertEquals(listOf("Chop the tomatoes.", "Simmer for 20 minutes."), recipe.steps)
         assertFalse(recipe.isFavorite)
     }
+
+    @Test
+    fun editedRecipeKeepsWhatTheFormDoesNotShow() {
+        val base = RecipeFormRules.toRecipe(valid, id = "id-1").copy(isFavorite = true, rating = 4.5)
+
+        val edited = RecipeFormRules.toRecipe(valid.copy(title = "Better soup"), id = "id-1", base = base)
+
+        assertEquals("Better soup", edited.title)
+        assertTrue(edited.isFavorite)
+        assertEquals(4.5, edited.rating, 0.0)
+    }
+
+    @Test
+    fun formOfARecipeGivesTheSameRecipeBack() {
+        val recipe = RecipeFormRules.toRecipe(valid, id = "id-1")
+
+        val form = RecipeFormRules.formOf(recipe)
+
+        assertTrue(RecipeFormRules.validate(form).isValid)
+        assertEquals(recipe, RecipeFormRules.toRecipe(form, id = "id-1"))
+    }
 }
